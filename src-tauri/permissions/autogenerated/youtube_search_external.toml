@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-youtube-search-external"
+description = "Enables the youtube_search_external command without any pre-configured scope."
+commands.allow = ["youtube_search_external"]
+
+[[permission]]
+identifier = "deny-youtube-search-external"
+description = "Denies the youtube_search_external command without any pre-configured scope."
+commands.deny = ["youtube_search_external"]

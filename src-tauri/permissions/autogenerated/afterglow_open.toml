@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-afterglow-open"
+description = "Enables the afterglow_open command without any pre-configured scope."
+commands.allow = ["afterglow_open"]
+
+[[permission]]
+identifier = "deny-afterglow-open"
+description = "Denies the afterglow_open command without any pre-configured scope."
+commands.deny = ["afterglow_open"]

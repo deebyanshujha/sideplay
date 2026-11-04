@@ -1,0 +1,47 @@
+[package]
+name = "sideplay"
+version = "0.2.0"
+description = "Your desktop. Your entertainment. One window."
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+name = "sideplay_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `unstable` enables child webviews inside one window (players and the browser).
+tauri = { version = "2.12", features = ["unstable", "tray-icon", "image-png"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "form", "query"] }
+tokio = { version = "1", features = ["time", "sync", "macros"] }
+url = "2"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+log = { version = "0.4", features = ["std"] }
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Security_Credentials",
+  "Win32_System_Registry",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.26"
+realfft = "3.5"

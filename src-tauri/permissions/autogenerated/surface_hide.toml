@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-surface-hide"
+description = "Enables the surface_hide command without any pre-configured scope."
+commands.allow = ["surface_hide"]
+
+[[permission]]
+identifier = "deny-surface-hide"
+description = "Denies the surface_hide command without any pre-configured scope."
+commands.deny = ["surface_hide"]

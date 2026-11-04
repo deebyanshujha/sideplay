@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-device-command"
+description = "Enables the spotify_device_command command without any pre-configured scope."
+commands.allow = ["spotify_device_command"]
+
+[[permission]]
+identifier = "deny-spotify-device-command"
+description = "Denies the spotify_device_command command without any pre-configured scope."
+commands.deny = ["spotify_device_command"]

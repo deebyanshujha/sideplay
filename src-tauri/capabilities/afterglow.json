@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "afterglow-overlay",
+  "description": "The AFTERGLOW overlay: bundled code only. It reads preferences, streams audio analysis and exits. Playback goes through events to the shell.",
+  "local": true,
+  "windows": [],
+  "webviews": [
+    "afterglow"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to",
+    "allow-get-bootstrap",
+    "allow-prefs-update",
+    "allow-afterglow-ready",
+    "allow-afterglow-close",
+    "allow-audio-start",
+    "allow-audio-stop",
+    "allow-audio-status",
+    "allow-lyrics-find"
+  ]
+}

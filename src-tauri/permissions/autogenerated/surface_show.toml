@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-surface-show"
+description = "Enables the surface_show command without any pre-configured scope."
+commands.allow = ["surface_show"]
+
+[[permission]]
+identifier = "deny-surface-show"
+description = "Denies the surface_show command without any pre-configured scope."
+commands.deny = ["surface_show"]

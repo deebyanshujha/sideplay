@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-playback"
+description = "Enables the spotify_playback command without any pre-configured scope."
+commands.allow = ["spotify_playback"]
+
+[[permission]]
+identifier = "deny-spotify-playback"
+description = "Denies the spotify_playback command without any pre-configured scope."
+commands.deny = ["spotify_playback"]

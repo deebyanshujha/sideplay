@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-devices"
+description = "Enables the spotify_devices command without any pre-configured scope."
+commands.allow = ["spotify_devices"]
+
+[[permission]]
+identifier = "deny-spotify-devices"
+description = "Denies the spotify_devices command without any pre-configured scope."
+commands.deny = ["spotify_devices"]

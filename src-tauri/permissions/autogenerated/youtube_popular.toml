@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-youtube-popular"
+description = "Enables the youtube_popular command without any pre-configured scope."
+commands.allow = ["youtube_popular"]
+
+[[permission]]
+identifier = "deny-youtube-popular"
+description = "Denies the youtube_popular command without any pre-configured scope."
+commands.deny = ["youtube_popular"]

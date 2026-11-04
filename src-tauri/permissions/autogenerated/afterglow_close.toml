@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-afterglow-close"
+description = "Enables the afterglow_close command without any pre-configured scope."
+commands.allow = ["afterglow_close"]
+
+[[permission]]
+identifier = "deny-afterglow-close"
+description = "Denies the afterglow_close command without any pre-configured scope."
+commands.deny = ["afterglow_close"]

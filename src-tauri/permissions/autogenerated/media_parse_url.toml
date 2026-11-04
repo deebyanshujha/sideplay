@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-media-parse-url"
+description = "Enables the media_parse_url command without any pre-configured scope."
+commands.allow = ["media_parse_url"]
+
+[[permission]]
+identifier = "deny-media-parse-url"
+description = "Denies the media_parse_url command without any pre-configured scope."
+commands.deny = ["media_parse_url"]

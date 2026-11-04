@@ -1,0 +1,74 @@
+// The media session: which source is "the" now playing, and the bridge that keeps
+// AFTERGLOW in step with it. This lives outside React, so no view mounting or
+// unmounting can affect it.
+import { emitTo, listen, native } from "../services/native";
+import { useApp } from "../store/appStore";
+import { useNowPlaying, type NowPlaying } from "../store/nowPlaying";
+import { loadModule, runtimeFor } from "../modules/host";
+import { modules } from "../modules/registry";
+
+export interface Focus {
+  moduleId: string;
+  nowPlaying: NowPlaying;
+}
+
+/** Prefers whatever is playing, then the open module, then anything loaded. */
+export function focusSource(): Focus | null {
+  const { byModule } = useNowPlaying.getState();
+  const active = useApp.getState().activeModule;
+  const entries = Object.entries(byModule).filter((e): e is [string, NowPlaying] => !!e[1]);
+  const pick =
+    entries.find(([, np]) => np.isPlaying) ?? entries.find(([id]) => id === active) ?? entries[0];
+  return pick ? { moduleId: pick[0], nowPlaying: pick[1] } : null;
+}
+
+export type AfterglowCommand =
+  | { action: "toggle" | "next" | "previous" }
+  | { action: "seek"; seconds: number }
+  | { action: "volume"; percent: number };
+
+function runCommand(command: AfterglowCommand) {
+  const focus = focusSource();
+  const transport = runtimeFor(focus?.moduleId ?? null)?.transport;
+  if (!transport) return;
+  switch (command.action) {
+    case "toggle":
+      return transport.toggle();
+    case "next":
+      return transport.next();
+    case "previous":
+      return transport.previous();
+    case "seek":
+      return transport.seek(command.seconds);
+    case "volume":
+      return transport.setVolume(command.percent);
+  }
+}
+
+let lastSent = "";
+
+function publishToAfterglow() {
+  if (!useApp.getState().afterglowOpen) return;
+  const focus = focusSource();
+  const payload = JSON.stringify(focus?.nowPlaying ?? null);
+  if (payload === lastSent) return;
+  lastSent = payload;
+  void emitTo("afterglow", "afterglow://now-playing", focus?.nowPlaying ?? null);
+}
+
+/** Starts the bridge. Costs nothing while AFTERGLOW is closed. */
+export async function startMediaSession() {
+  useNowPlaying.subscribe(publishToAfterglow);
+  await listen<AfterglowCommand>("afterglow://command", (e) => runCommand(e.payload));
+  // The overlay asks for the current state as soon as it loads.
+  await listen("afterglow://hello", () => {
+    lastSent = "";
+    publishToAfterglow();
+  });
+}
+
+/** Opens AFTERGLOW. Music is loaded first so that account playback can be shown. */
+export async function enterAfterglow() {
+  if (!focusSource()) await loadModule(modules[0].id).catch(() => {});
+  await native.afterglowOpen();
+}
