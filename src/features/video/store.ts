@@ -71,7 +71,9 @@ function explain(code: number, url: string | null): VideoError {
     case 100:
     case 101:
     case 150:
+    case 152:
       // YouTube also uses 101 and 150 for videos that don't exist, so the cause is unknown.
+      // 152 is undocumented; in practice it's a video whose owner blocks this kind of embed.
       return {
         message: "This video can't play here. It may be private or removed, or its owner may not allow embedding.",
         externalUrl: url ?? undefined,

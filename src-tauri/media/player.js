@@ -166,17 +166,44 @@
     let lastReport = 0;
     let lastState = null;
 
+    let generation = 0;
+
+    // Every item gets a fresh embed. The embed keeps its own short-lived Spotify session,
+    // and once that goes stale, loading into the old embed shows "couldn't find this
+    // item" for every song until SIDEPLAY restarts. A new embed starts a new session.
     function create(load) {
+      const mine = ++generation;
+      if (controller) {
+        try {
+          controller.destroy();
+        } catch {}
+        controller = null;
+      }
+      lastState = null;
+      // The API replaces the element it's given with its iframe, so mount into a new one.
+      document.querySelectorAll("#player, iframe").forEach((el) => el.remove());
+      const mount = document.createElement("div");
+      mount.id = "player";
+      document.body.prepend(mount);
       const options = { uri: load.uri, width: "100%", height: "100%" };
-      api.createController(document.getElementById("player"), options, (created) => {
+      api.createController(mount, options, (created) => {
+        if (mine !== generation) {
+          // A newer item arrived while this one was being built.
+          try {
+            created.destroy();
+          } catch {}
+          return;
+        }
         controller = created;
         controller.addListener("ready", () => {
+          if (mine !== generation) return;
           report({ type: "playerReady" });
           if (load.autoplay) controller.play();
           queued.forEach(run);
           queued = [];
         });
         controller.addListener("playback_update", ({ data }) => {
+          if (mine !== generation) return;
           const state = data.isBuffering ? "buffering" : data.isPaused ? "paused" : "playing";
           // This event is frequent. Forward state changes at once, progress once a second.
           const now = performance.now();
@@ -200,10 +227,9 @@
 
     function run(command) {
       if (command.type === "load") {
-        if (controller) {
-          controller.loadUri(command.uri);
-          if (command.autoplay) controller.play();
-        } else if (api) {
+        if (api) {
+          // Commands sent while the new embed loads wait for it, not the old one.
+          queued = [];
           create(command);
         } else {
           pending = command;

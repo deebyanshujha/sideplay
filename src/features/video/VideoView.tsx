@@ -182,8 +182,9 @@ function NowPlayingCard() {
   const current = useVideo((s) => s.current);
   const playing = useVideo((s) => s.state === "playing");
   return (
-    <div className="glass enter flex flex-col gap-3 rounded-[26px] p-3">
+    <div className="glass enter flex shrink-0 flex-col gap-3 rounded-[26px] p-3">
       <Stage className="h-[200px] w-full rounded-[18px]" />
+      <ErrorNotice />
       <div className="flex items-center gap-2 px-1">
         <Eq playing={playing} className="text-violet" />
         <button type="button" onClick={() => videoActions.setRoute("watch")} className="min-w-0 flex-1 text-left">
@@ -247,9 +248,9 @@ function Home() {
         onSubmit={(text) => void submit(text)}
       />
       {linkError && <Notice onDismiss={() => setLinkError(null)}>{linkError}</Notice>}
-      {!current && <ErrorNotice />}
+      {/* The player stays put above the list: it's a native view, and doesn't scroll with the page. */}
+      {current ? <NowPlayingCard /> : <ErrorNotice />}
       <div className="-mr-2 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-2 pb-2">
-        {current && <NowPlayingCard />}
 
         {search && (
           <Section title={`Results for “${search.query}”`} action={<Button variant="ghost" className="h-6 px-2" onClick={videoActions.clearSearch}>Clear</Button>}>

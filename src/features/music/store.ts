@@ -243,6 +243,32 @@ function syncDevice() {
   }
 }
 
+/**
+ * Starts SIDEPLAY's device over and resolves with its new id, or null if it doesn't
+ * come back. Used when Spotify has forgotten the old one ("Device not found"), which
+ * otherwise only cleared by quitting SIDEPLAY.
+ */
+async function reviveHere(timeoutMs = 20_000): Promise<string | null> {
+  await account.restartHere();
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (id: string | null) => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      clearTimeout(timer);
+      resolve(id);
+    };
+    const check = ({ here }: { here: HereDevice }) => {
+      if (here.status === "ready" && here.deviceId) done(here.deviceId);
+      else if (here.status === "failed" || here.status === "off") done(null);
+    };
+    const unsubscribe = useAccount.subscribe(check);
+    const timer = setTimeout(() => done(null), timeoutMs);
+    check(useAccount.getState());
+  });
+}
+
 registerFocusPause("spotify", () => {
   if (playingHere()) void account.control({ action: "pause" });
 });
@@ -615,7 +641,25 @@ export const account = {
   /** Plays here when SIDEPLAY's own device is up, otherwise wherever Spotify is. */
   async playUri(uri: string) {
     try {
-      await native.spotifyPlay(uri, hereId() ?? undefined);
+      try {
+        await native.spotifyPlay(uri, hereId() ?? undefined);
+      } catch (e) {
+        if (asAppError(e).code !== "spotify_device_gone") throw e;
+        useAccount.setState({ error: asAppError(e) });
+        const revived = await reviveHere();
+        try {
+          // A fresh device can take a moment before Spotify accepts commands for it.
+          if (!revived) throw e;
+          await native.spotifyPlay(uri, revived).catch(async (again) => {
+            if (asAppError(again).code !== "spotify_device_gone") throw again;
+            await new Promise((r) => setTimeout(r, 1500));
+            await native.spotifyPlay(uri, revived);
+          });
+        } catch {
+          // Still nothing here: play wherever Spotify is active instead.
+          await native.spotifyPlay(uri, undefined);
+        }
+      }
       useAccount.setState({ error: null });
       setTimeout(() => void account.fetchPlayback().catch(() => {}), 600);
     } catch (e) {
@@ -634,7 +678,15 @@ export const account = {
 
   async transfer(deviceId: string) {
     try {
-      await native.spotifyTransfer(deviceId);
+      try {
+        await native.spotifyTransfer(deviceId);
+      } catch (e) {
+        // Moving playback to a SIDEPLAY device Spotify has forgotten: start a fresh one.
+        if (asAppError(e).code !== "spotify_device_gone" || deviceId !== hereId()) throw e;
+        const revived = await reviveHere();
+        if (!revived) throw e;
+        await native.spotifyTransfer(revived);
+      }
       useAccount.setState({ error: null });
       setTimeout(() => void account.fetchPlayback().catch(() => {}), 700);
     } catch (e) {

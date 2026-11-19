@@ -4,7 +4,8 @@
 // bass from the audio analysis.
 //
 // Timing: lines come with timestamps, chosen to match this recording's length.
-// Double-clicking a line says "this one, now", for videos whose timing differs.
+// Clicking a line plays the song from that line. Double-clicking says "this one, now",
+// for videos whose timing differs.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { asAppError, native } from "../../services/native";
 import { livePosition, type NowPlaying } from "../../store/nowPlaying";
@@ -113,6 +114,7 @@ export function LyricsView({
   reducedMotion,
   reducedFlashing,
   onPick,
+  onSeek,
 }: {
   lyrics: Lyrics;
   np: NowPlaying;
@@ -123,6 +125,8 @@ export function LyricsView({
   reducedFlashing: boolean;
   /** The listener clicked a line: it's the one being sung now. */
   onPick: (delay: number) => void;
+  /** The listener clicked a line to hear it: play from there. Absent when the source can't seek. */
+  onSeek?: (seconds: number) => void;
 }) {
   const lines = lyrics.lines;
   const [index, setIndex] = useState(-1);
@@ -130,6 +134,20 @@ export function LyricsView({
   const viewport = useRef<HTMLDivElement>(null);
   const npRef = useRef(np);
   npRef.current = np;
+  // A click waits a moment so that a double-click (re-timing) doesn't also seek.
+  const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(clickTimer.current), []);
+  const seekTo = (line: LyricLine) => {
+    clearTimeout(clickTimer.current);
+    if (!onSeek || !line.text) return;
+    // Where this line is sung in this recording, given the current timing.
+    const target = Math.max(0, line.time + delay);
+    clickTimer.current = setTimeout(() => onSeek(target), 230);
+  };
+  const pick = (line: LyricLine) => {
+    clearTimeout(clickTimer.current);
+    if (line.text) onPick(livePosition(npRef.current) + LEAD_SECONDS - line.time);
+  };
 
   // Where the song is, every frame. React re-renders only when the line changes;
   // the sweep and the break countdown are written straight to CSS variables.
@@ -214,9 +232,16 @@ export function LyricsView({
             <p
               key={i}
               aria-current={isNow ? "true" : undefined}
-              title={line.text ? "Double-click when you hear this line to line the lyrics up" : undefined}
-              // A double-click, so a stray click that only wakes the controls can't re-time anything.
-              onDoubleClick={() => line.text && onPick(livePosition(npRef.current) + LEAD_SECONDS - line.time)}
+              title={
+                line.text
+                  ? onSeek
+                    ? "Click to play from this line. Double-click when you hear it to line the lyrics up"
+                    : "Double-click when you hear this line to line the lyrics up"
+                  : undefined
+              }
+              onClick={() => seekTo(line)}
+              // Re-timing takes a double-click, so a stray click can't re-time anything.
+              onDoubleClick={() => pick(line)}
               className={`lyric display origin-left cursor-pointer text-[clamp(26px,2.7vw,46px)] leading-[1.18] font-bold tracking-[-0.015em] transition-[opacity,transform,filter] ease-out-soft hover:opacity-90 ${
                 isNow ? (reducedFlashing ? "lyric-now lyric-breathe" : "lyric-now lyric-glow lyric-breathe") : "text-white"
               }`}

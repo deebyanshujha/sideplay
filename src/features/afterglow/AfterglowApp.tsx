@@ -362,6 +362,15 @@ export default function AfterglowApp() {
               reducedMotion={!!prefs?.reducedMotion}
               reducedFlashing={!!a?.reducedFlashing}
               onPick={(delay) => setTiming({ delay: Math.round(delay * 10) / 10, by: "you" })}
+              onSeek={
+                np.canSeek
+                  ? (seconds) => {
+                      send({ action: "seek", seconds });
+                      // Move the lyrics now rather than when the next report arrives.
+                      setNp((current) => (current ? { ...current, position: seconds, updatedAt: Date.now() } : current));
+                    }
+                  : undefined
+              }
             />
           ) : (
             <PlainLyricsView lyrics={lyrics.lyrics} np={np} />

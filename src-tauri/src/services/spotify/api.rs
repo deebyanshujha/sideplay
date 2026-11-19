@@ -109,6 +109,12 @@ fn api_error(status: u16, retry_after: Option<u64>, body: &str) -> AppError {
             "spotify_no_device",
             "No active Spotify device. Open Spotify on a device, or choose one here.",
         ),
+        // Spotify forgets a Web Playback device that sat idle (or across sleep) without
+        // the SDK noticing, then answers commands for it with this.
+        404 if lowered.contains("device not found") => AppError::new(
+            "spotify_device_gone",
+            "Spotify lost track of the player. Reconnecting it…",
+        ),
         404 => AppError::new("spotify_not_found", "Spotify couldn't find that item."),
         429 if reason == "QUOTA_EXCEEDED" => AppError {
             code: "spotify_quota".into(),
@@ -419,6 +425,8 @@ mod tests {
     #[test]
     fn no_device_quota_and_rate_limit() {
         assert_eq!(api_error(404, None, r#"{"error":{"status":404,"message":"Player command failed: No active device found","reason":"NO_ACTIVE_DEVICE"}}"#).code, "spotify_no_device");
+        assert_eq!(api_error(404, None, r#"{"error":{"status":404,"message":"Device not found"}}"#).code, "spotify_device_gone");
+        assert_eq!(api_error(404, None, r#"{"error":{"status":404,"message":"Non existing id"}}"#).code, "spotify_not_found");
         let quota = api_error(429, Some(60), r#"{"error":{"status":429,"message":"Too many requests","reason":"QUOTA_EXCEEDED"}}"#);
         assert_eq!(quota.code, "spotify_quota");
         assert_eq!(quota.retry_after, Some(60));

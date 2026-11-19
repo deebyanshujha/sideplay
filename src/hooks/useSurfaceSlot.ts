@@ -21,10 +21,14 @@ export function useSurfaceSlot<T extends HTMLElement>(kind: MediaKind, active = 
     const observer = new ResizeObserver(sync);
     observer.observe(element);
     observer.observe(document.documentElement);
+    // Scrolling moves the slot without resizing anything; the native view must follow.
+    // Capture catches scrolls of any container, since scroll events don't bubble.
+    window.addEventListener("scroll", sync, { capture: true, passive: true });
     void showSurface(kind, boundsOf(element));
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      window.removeEventListener("scroll", sync, { capture: true });
       void hideSurface(kind);
     };
   }, [kind, active]);
