@@ -5,7 +5,7 @@
 use crate::error::{AppError, AppResult};
 use crate::persistence::{merge_prefs, Layout, Preferences, SettingsStore};
 use crate::services::media_url::{self, ParsedMedia};
-use crate::services::spotify::api::{Control, Device, Item, Playback};
+use crate::services::spotify::api::{Control, Device, Item, Playback, SearchKind, Track, TrackPage};
 use crate::services::spotify::{valid_client_id, SpotifyService, SpotifyStatus};
 use crate::shortcuts::{ShortcutManager, ShortcutStatus};
 use crate::afterglow;
@@ -269,14 +269,17 @@ pub async fn spotify_transfer(device_id: String, play: Option<bool>, spotify: St
 }
 
 #[tauri::command]
-pub async fn spotify_play(uri: String, device_id: Option<String>, spotify: State<'_, SpotifyService>) -> AppResult<()> {
-    let ParsedMedia::Spotify { uri, .. } = media_url::parse_spotify(&uri)? else {
+pub async fn spotify_play(uri: String, device_id: Option<String>, offset: Option<u32>, spotify: State<'_, SpotifyService>) -> AppResult<()> {
+    let ParsedMedia::Spotify { uri, entity, .. } = media_url::parse_spotify(&uri)? else {
         unreachable!("parse_spotify only returns Spotify")
     };
     if device_id.as_deref().is_some_and(|id| id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric())) {
         return Err(AppError::new("invalid_device", "That isn't a Spotify device."));
     }
-    spotify.play_uri(&uri, device_id.as_deref()).await
+    if offset.is_some() && entity != "album" {
+        return Err(AppError::new("invalid_album", "Choose a track from an album."));
+    }
+    spotify.play_uri(&uri, device_id.as_deref(), offset).await
 }
 
 /// Time-synced lyrics for what's playing, for AFTERGLOW. `None` when none exist.
@@ -303,8 +306,21 @@ pub async fn spotify_device_stop(app: AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub async fn spotify_search(query: String, spotify: State<'_, SpotifyService>) -> AppResult<Vec<Item>> {
-    spotify.search(&query).await
+pub async fn spotify_search(query: String, kind: SearchKind, spotify: State<'_, SpotifyService>) -> AppResult<Vec<Item>> {
+    spotify.search(&query, kind).await
+}
+
+#[tauri::command]
+pub async fn spotify_album_tracks(uri: String, spotify: State<'_, SpotifyService>) -> AppResult<Vec<Track>> {
+    match media_url::parse_spotify(&uri)? {
+        ParsedMedia::Spotify { entity, id, .. } if entity == "album" => spotify.album_tracks(&id).await,
+        _ => Err(AppError::new("invalid_album", "Choose a Spotify album.")),
+    }
+}
+
+#[tauri::command]
+pub async fn spotify_liked_tracks(offset: u32, spotify: State<'_, SpotifyService>) -> AppResult<TrackPage> {
+    spotify.liked_tracks(offset).await
 }
 
 #[tauri::command]

@@ -51,6 +51,6 @@ export const useNowPlaying = create<NowPlayingState>((set) => ({
 /** The playback position right now, extrapolated from the last report. */
 export function livePosition(np: NowPlaying, now = Date.now()): number {
   if (!np.isPlaying || np.stalled) return np.position;
-  const position = np.position + (now - np.updatedAt) / 1000;
+  const position = np.position + Math.max(0, now - np.updatedAt) / 1000;
   return np.duration > 0 ? Math.min(position, np.duration) : position;
 }

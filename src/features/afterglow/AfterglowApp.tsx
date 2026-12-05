@@ -25,13 +25,15 @@ const send = (command: AfterglowCommand) => void emitTo("main", "afterglow://com
 /** Palette: from the artwork when allowed and possible, otherwise from the chosen colour. */
 function usePalette(artwork: string | null | undefined, prefs: AfterglowPrefs | null): [Rgb, Rgb, Rgb] {
   const [palette, setPalette] = useState<[Rgb, Rgb, Rgb]>([[139, 108, 255], [143, 211, 255], [255, 120, 200]]);
+  const color = prefs?.color;
+  const syncArtwork = prefs?.syncArtwork;
   useEffect(() => {
-    if (!prefs) return;
+    if (!color) return;
     const fromColour = () => {
-      const base = vivid(hexToRgb(prefs.color));
+      const base = vivid(hexToRgb(color));
       setPalette([base, shiftHue(base, 50), shiftHue(base, -60)]);
     };
-    if (!prefs.syncArtwork || !artwork) return fromColour();
+    if (!syncArtwork || !artwork) return fromColour();
     let cancelled = false;
     extractPalette(artwork).then(
       (colours) => {
@@ -44,7 +46,7 @@ function usePalette(artwork: string | null | undefined, prefs: AfterglowPrefs | 
     return () => {
       cancelled = true;
     };
-  }, [artwork, prefs]);
+  }, [artwork, color, syncArtwork]);
   return palette;
 }
 
@@ -52,6 +54,7 @@ export default function AfterglowApp() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
   const [np, setNp] = useState<NowPlaying | null>(null);
   const [phase, setPhase] = useState<Phase>("entering");
+  const closing = useRef(false);
   const [capture, setCapture] = useState<Capture>({ state: "off" });
   const [controlsVisible, setControlsVisible] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -66,6 +69,7 @@ export default function AfterglowApp() {
   const root = useRef<HTMLDivElement>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const a = prefs?.afterglow ?? null;
+  const reducedMotion = !!prefs?.reducedMotion || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const palette = usePalette(np?.artwork, a);
   const lyrics = useLyrics(np, !!a?.lyrics);
   const showLyrics = lyrics.status === "ready";
@@ -83,6 +87,8 @@ export default function AfterglowApp() {
   }, [lyrics]);
 
   const leave = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
     setPhase("leaving");
     void native.audioStop();
     setTimeout(() => void native.afterglowClose(), 650);
@@ -101,11 +107,12 @@ export default function AfterglowApp() {
       listen<NowPlaying | null>("afterglow://now-playing", (e) => setNp(e.payload)),
       listen("afterglow://exit", () => leave()),
     ];
-    void native.bootstrap().then(async (boot) => {
+    void Promise.all([native.bootstrap(), ...unlisten]).then(async ([boot]) => {
       setPrefs(boot.prefs);
       await emitTo("main", "afterglow://hello", null);
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
+          if (closing.current) return;
           void native.afterglowReady();
           setPhase("on");
         }),
@@ -114,14 +121,34 @@ export default function AfterglowApp() {
     return () => unlisten.forEach((p) => void p.then((stop) => stop()));
   }, [leave]);
 
-  // Esc always leaves. Space toggles playback, 1 to 4 pick a style.
+  const seek = useCallback((seconds: number) => {
+    send({ action: "seek", seconds });
+    setNp((current) => current ? { ...current, position: seconds, updatedAt: Date.now() } : current);
+  }, []);
+  const wake = useCallback(() => {
+    setControlsVisible(true);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => setControlsVisible(false), 3200);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") return leave();
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target instanceof HTMLInputElement) return;
+      wake();
       if (e.key === " ") {
+        if (e.target instanceof HTMLButtonElement || !np?.canToggle || e.repeat) return;
         e.preventDefault();
         send({ action: "toggle" });
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const forward = e.key === "ArrowRight";
+        if (e.shiftKey) {
+          if (!e.repeat && (forward ? np?.canNext : np?.canPrevious)) send({ action: forward ? "next" : "previous" });
+        } else if (np?.canSeek && np.duration > 0) {
+          seek(Math.max(0, Math.min(np.duration, livePosition(np) + (forward ? 5 : -5))));
+        }
+        e.preventDefault();
       }
       const style = STYLES[Number(e.key) - 1];
       if (style) update({ style: style.value });
@@ -134,7 +161,7 @@ export default function AfterglowApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [leave, update]);
+  }, [leave, np, seek, update, wake]);
   const lyricsOn = useRef(false);
   lyricsOn.current = !!a?.lyrics;
 
@@ -165,7 +192,6 @@ export default function AfterglowApp() {
   const sceneRef = useRef<Scene | null>(null);
   useEffect(() => {
     if (!a || !canvas2d.current || !canvasGl.current) return;
-    const reducedMotion = !!prefs?.reducedMotion || matchMedia("(prefers-reduced-motion: reduce)").matches;
     const { renderer, usesGl }: { renderer: Renderer; usesGl: boolean } = createRenderer(a.style, canvas2d.current, canvasGl.current, reducedMotion);
     canvas2d.current.style.opacity = usesGl ? "0" : "1";
     canvasGl.current.style.opacity = usesGl ? "1" : "0";
@@ -189,7 +215,7 @@ export default function AfterglowApp() {
       updateSignal(signal, frame.current, scene, dt);
       renderer.draw(signal, scene);
       // The artwork itself breathes with the bass, by a few percent at most.
-      if (art.current) art.current.style.setProperty("--beat", String(1 + signal.bass * 0.035 * scene.intensity));
+      if (art.current && !scene.reducedMotion) art.current.style.setProperty("--beat", String(1 + signal.bass * 0.035 * scene.intensity));
       // The lyrics follow the same bass, unless motion is reduced.
       root.current?.style.setProperty("--pulse", scene.reducedMotion ? "0" : signal.bass.toFixed(3));
     };
@@ -198,7 +224,7 @@ export default function AfterglowApp() {
       cancelAnimationFrame(raf);
       renderer.dispose();
     };
-  }, [a?.style, prefs?.reducedMotion]);
+  }, [a?.style, reducedMotion]);
 
   // Scene geometry: canvas sizes and where the artwork sits.
   useEffect(() => {
@@ -208,10 +234,12 @@ export default function AfterglowApp() {
       const box = art.current?.getBoundingClientRect();
       if (!c2 || !cg || !box || !a) return;
       const dpr = Math.min(window.devicePixelRatio, 1.5);
-      c2.width = Math.round(innerWidth * dpr);
-      c2.height = Math.round(innerHeight * dpr);
-      cg.width = Math.round(innerWidth / 2);
-      cg.height = Math.round(innerHeight / 2);
+      const width = Math.round(innerWidth * dpr);
+      const height = Math.round(innerHeight * dpr);
+      if (c2.width !== width) c2.width = width;
+      if (c2.height !== height) c2.height = height;
+      if (cg.width !== Math.round(innerWidth / 2)) cg.width = Math.round(innerWidth / 2);
+      if (cg.height !== Math.round(innerHeight / 2)) cg.height = Math.round(innerHeight / 2);
       c2.getContext("2d")?.setTransform(dpr, 0, 0, dpr, 0, 0);
       sceneRef.current = {
         width: innerWidth,
@@ -223,20 +251,15 @@ export default function AfterglowApp() {
         intensity: a.intensity,
         brightness: a.brightness,
         reducedFlashing: a.reducedFlashing,
-        reducedMotion: !!prefs?.reducedMotion,
+        reducedMotion,
       };
     };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [a, palette, prefs?.reducedMotion, phase]);
+  }, [a, palette, reducedMotion, phase]);
 
   // Controls fade after a few seconds without movement, taking the cursor with them.
-  const wake = useCallback(() => {
-    setControlsVisible(true);
-    clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(() => setControlsVisible(false), 3200);
-  }, []);
   useEffect(() => {
     wake();
     return () => clearTimeout(idleTimer.current);
@@ -251,11 +274,11 @@ export default function AfterglowApp() {
   }, [np?.isPlaying]);
 
   // A slight tilt towards the pointer gives the artwork depth.
-  const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const onMove = (e: React.MouseEvent) => {
     wake();
-    if (prefs?.reducedMotion) return;
-    setTilt({ x: (e.clientY / innerHeight - 0.5) * -6, y: (e.clientX / innerWidth - 0.5) * 6 });
+    if (reducedMotion) return;
+    art.current?.style.setProperty("--tilt-x", `${(e.clientY / innerHeight - 0.5) * -6}deg`);
+    art.current?.style.setProperty("--tilt-y", `${(e.clientX / innerWidth - 0.5) * 6}deg`);
   };
 
   const on = phase === "on";
@@ -268,6 +291,7 @@ export default function AfterglowApp() {
       className={`fixed inset-0 overflow-hidden text-fg select-none ${showControls ? "" : "cursor-none"}`}
       onMouseMove={onMove}
       onClick={wake}
+      onFocusCapture={wake}
       style={{ "--beat": 1 } as CSSProperties}
     >
       {/* The dimming layer: the desktop fades out behind it rather than cutting to black. */}
@@ -290,7 +314,7 @@ export default function AfterglowApp() {
           <div
             ref={art}
             className="transition-transform duration-300 ease-out"
-            style={{ transform: `rotateX(${tilt.x}deg) rotateY(${tilt.y}deg) scale(var(--beat))` }}
+            style={{ transform: reducedMotion ? "none" : "rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) scale(var(--beat))" }}
           >
             <Artwork
               src={np?.artwork ?? null}
@@ -317,7 +341,7 @@ export default function AfterglowApp() {
             {np && np.duration > 0 && (
               <div className="flex w-full items-center gap-3 text-[11px] text-white/50 tabular-nums">
                 <span className="w-10 text-right">{formatTime(position)}</span>
-                <Slider label="Seek" className="flex-1" value={position} max={np.duration} disabled={!np.canSeek} onCommit={(seconds) => send({ action: "seek", seconds })} />
+                <Slider label="Seek" className="flex-1" value={position} max={np.duration} disabled={!np.canSeek} onCommit={seek} />
                 <span className="w-10">{formatTime(np.duration)}</span>
               </div>
             )}
@@ -359,18 +383,10 @@ export default function AfterglowApp() {
               np={np}
               delay={timing.delay}
               colour={palette[0]}
-              reducedMotion={!!prefs?.reducedMotion}
+              reducedMotion={reducedMotion}
               reducedFlashing={!!a?.reducedFlashing}
               onPick={(delay) => setTiming({ delay: Math.round(delay * 10) / 10, by: "you" })}
-              onSeek={
-                np.canSeek
-                  ? (seconds) => {
-                      send({ action: "seek", seconds });
-                      // Move the lyrics now rather than when the next report arrives.
-                      setNp((current) => (current ? { ...current, position: seconds, updatedAt: Date.now() } : current));
-                    }
-                  : undefined
-              }
+              onSeek={np.canSeek ? seek : undefined}
             />
           ) : (
             <PlainLyricsView lyrics={lyrics.lyrics} np={np} />
@@ -483,7 +499,7 @@ function TunePanel({ a, update }: { a: AfterglowPrefs; update: (patch: Partial<A
         <Switch checked={a.captureEnabled} onChange={(captureEnabled) => update({ captureEnabled })} label="Listen to audio" />
         <Switch checked={a.lyrics} onChange={(lyrics) => update({ lyrics })} label="Lyrics" />
       </div>
-      <p className="mt-3 text-[10.5px] leading-snug text-white/40">Keys: Esc leave · Space play/pause · 1–4 style · L lyrics · [ ] lyric timing</p>
+      <p className="mt-3 text-[10.5px] leading-snug text-white/40">Esc to leave · Space to play or pause · ← → to seek · Shift + ← → to skip · 1–4 for styles · L for lyrics · [ ] for lyric timing</p>
     </div>
   );
 }

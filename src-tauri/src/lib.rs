@@ -100,6 +100,8 @@ pub fn run() {
         commands::spotify_transfer,
         commands::spotify_play,
         commands::spotify_search,
+        commands::spotify_album_tracks,
+        commands::spotify_liked_tracks,
         commands::spotify_playlists,
         commands::spotify_open_app,
         commands::spotify_device_start,

@@ -28,6 +28,7 @@ pub struct Playback {
     pub title: String,
     pub subtitle: String,
     pub uri: Option<String>,
+    pub context_uri: Option<String>,
     pub artwork: Option<String>,
     pub device: Option<Device>,
     pub can_seek: bool,
@@ -69,6 +70,43 @@ pub struct Item {
     pub artwork: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchKind {
+    Album,
+    Track,
+    Playlist,
+}
+
+impl SearchKind {
+    fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Album => ("album", "albums"),
+            Self::Track => ("track", "tracks"),
+            Self::Playlist => ("playlist", "playlists"),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Track {
+    #[serde(flatten)]
+    item: Item,
+    duration_ms: u64,
+    disc_number: u64,
+    track_number: u64,
+    playable: bool,
+    position: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackPage {
+    pub items: Vec<Track>,
+    next_offset: Option<u32>,
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(tag = "action", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Control {
@@ -99,6 +137,10 @@ fn api_error(status: u16, retry_after: Option<u64>, body: &str) -> AppError {
         403 if lowered.contains("not registered") || lowered.contains("allowlist") => AppError::new(
             "spotify_not_allowlisted",
             "This Spotify account isn't on the app's allowlist. Add it under User Management in the Spotify developer dashboard.",
+        ),
+        403 if lowered.contains("scope") => AppError::new(
+            "spotify_missing_scope",
+            "Reconnect Spotify to grant access to your liked songs.",
         ),
         403 if reason == "UNKNOWN" || reason.is_empty() => AppError::new(
             "spotify_forbidden",
@@ -210,6 +252,7 @@ pub fn parse_playback(value: &Value) -> Playback {
         title,
         subtitle,
         uri: item.and_then(|i| i.get("uri")).and_then(Value::as_str).map(str::to_string),
+        context_uri: value.get("context").and_then(|c| c.get("uri")).and_then(Value::as_str).map(str::to_string),
         artwork: art,
         device: value.get("device").filter(|d| !d.is_null()).map(parse_device),
         can_seek: !disallowed("seeking"),
@@ -252,6 +295,69 @@ fn parse_items(page: Option<&Value>, kind: &str) -> Vec<Item> {
         .and_then(Value::as_array)
         .map(|items| items.iter().filter_map(|i| parse_item(i, kind)).collect())
         .unwrap_or_default()
+}
+
+fn normalized_search(value: &str) -> String {
+    value
+        .to_lowercase()
+        .split(|c: char| c.is_whitespace() || c.is_ascii_punctuation())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn album_rank(value: &Value, item: &Item, query: &str) -> (u8, u8) {
+    let title = normalized_search(&item.name);
+    let artist = normalized_search(&item.subtitle);
+    let combined = format!("{title} {artist}");
+    let words: Vec<_> = combined.split_whitespace().collect();
+    let relevance = if title == query {
+        5
+    } else if !title.is_empty() && query.contains(title.as_str()) &&
+        query.split_whitespace().all(|word| words.contains(&word)) {
+        4
+    } else if title.starts_with(&format!("{query} ")) {
+        3
+    } else if artist == query || query.split_whitespace().all(|word| words.contains(&word)) {
+        2
+    } else if title.contains(query) {
+        1
+    } else {
+        0
+    };
+    let release = match value.get("album_type").and_then(Value::as_str) {
+        Some("album") => 2,
+        Some("single") | None => 1,
+        _ => 0,
+    };
+    (relevance, release)
+}
+
+fn parse_track_page(page: &Value, offset: u32, saved: bool) -> TrackPage {
+    let mut items = Vec::new();
+    let mut next_offset = None;
+    if let Some(entries) = page.get("items").and_then(Value::as_array) {
+        for (index, entry) in entries.iter().enumerate() {
+            let value = if saved { entry.get("track").unwrap_or(&Value::Null) } else { entry };
+            let Some(item) = parse_item(value, "track") else { continue };
+            let number = |key| value.get(key).and_then(Value::as_u64).unwrap_or_default();
+            let playable = item.uri.starts_with("spotify:track:")
+                && value.get("is_playable").and_then(Value::as_bool) != Some(false)
+                && value.pointer("/restrictions/reason").is_none();
+            items.push(Track {
+                item,
+                duration_ms: number("duration_ms"),
+                disc_number: number("disc_number"),
+                track_number: number("track_number"),
+                playable,
+                position: offset.saturating_add(index as u32),
+            });
+        }
+        if !entries.is_empty() && page.get("next").and_then(Value::as_str).is_some() {
+            next_offset = offset.checked_add(entries.len() as u32);
+        }
+    }
+    TrackPage { items, next_offset }
 }
 
 /// The name SIDEPLAY's own device registers with Spotify.
@@ -364,9 +470,11 @@ impl SpotifyService {
 
     /// Starts a track or a context (album or playlist) on the given device, otherwise
     /// on the active one, or on an idle one when none is active.
-    pub async fn play_uri(&self, uri: &str, device_id: Option<&str>) -> AppResult<()> {
+    pub async fn play_uri(&self, uri: &str, device_id: Option<&str>, offset: Option<u32>) -> AppResult<()> {
         let body = if uri.starts_with("spotify:track:") || uri.starts_with("spotify:episode:") {
             json!({ "uris": [uri] })
+        } else if let Some(position) = offset {
+            json!({ "context_uri": uri, "offset": { "position": position } })
         } else {
             json!({ "context_uri": uri })
         };
@@ -383,17 +491,51 @@ impl SpotifyService {
     }
 
     /// Development-mode apps get at most 10 results per type, so that's what we ask for.
-    pub async fn search(&self, query: &str) -> AppResult<Vec<Item>> {
+    pub async fn search(&self, query: &str, kind: SearchKind) -> AppResult<Vec<Item>> {
+        let (name, field) = kind.names();
         let params = [
             ("q", query.to_string()),
-            ("type", "track,album,playlist".to_string()),
+            ("type", name.to_string()),
             ("limit", "10".to_string()),
         ];
         let value = self.send(Method::GET, "/search", &params, None).await?.unwrap_or(Value::Null);
-        let mut out = parse_items(value.get("tracks"), "track");
-        out.extend(parse_items(value.get("albums"), "album"));
-        out.extend(parse_items(value.get("playlists"), "playlist"));
-        Ok(out)
+        let page = value.get(field);
+        let terms = normalized_search(query);
+        if !matches!(kind, SearchKind::Album) || terms.is_empty() {
+            return Ok(parse_items(page, name));
+        }
+        let Some(entries) = page.and_then(|p| p.get("items")).and_then(Value::as_array) else {
+            return Ok(Vec::new());
+        };
+        let mut ranked: Vec<_> = entries.iter().filter_map(|value| {
+            let item = parse_item(value, name)?;
+            Some((album_rank(value, &item, &terms), item))
+        }).collect();
+        ranked.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+        Ok(ranked.into_iter().map(|(_, item)| item).collect())
+    }
+
+    pub async fn album_tracks(&self, id: &str) -> AppResult<Vec<Track>> {
+        let path = format!("/albums/{id}/tracks");
+        let mut tracks = Vec::new();
+        let mut offset = 0;
+        loop {
+            let page = self.track_page(&path, offset, false).await?;
+            tracks.extend(page.items);
+            let Some(next) = page.next_offset else { return Ok(tracks) };
+            offset = next;
+        }
+    }
+
+    pub async fn liked_tracks(&self, offset: u32) -> AppResult<TrackPage> {
+        self.track_page("/me/tracks", offset, true).await
+    }
+
+    async fn track_page(&self, path: &str, offset: u32, saved: bool) -> AppResult<TrackPage> {
+        let params = [("limit", "50".to_string()), ("offset", offset.to_string())];
+        let value = self.send(Method::GET, path, &params, None).await?
+            .ok_or_else(|| AppError::new("spotify_api", "Spotify returned an unreadable track list."))?;
+        Ok(parse_track_page(&value, offset, saved))
     }
 
     pub async fn playlists(&self) -> AppResult<Vec<Item>> {
@@ -577,17 +719,70 @@ mod tests {
             canned(200, r#"{"tracks":{"items":[{"uri":"spotify:track:t","name":"T","artists":[{"name":"A"}],"album":{"images":[]}}]},"albums":{"items":[]},"playlists":{"items":[null]}}"#),
         ]);
         let (service, _) = service(&base, Some("r"));
-        let items = block_on(service.search("hello world")).unwrap();
+        let items = block_on(service.search("hello world", SearchKind::Track)).unwrap();
         assert_eq!(items.len(), 1);
         assert!(log.lock().unwrap()[1].contains("limit=10"));
+    }
+
+    #[test]
+    fn album_search_excludes_other_results_and_prioritizes_title_matches() {
+        let response = json!({
+            "tracks": {"items": [{"uri": "spotify:track:one", "name": "Discovery"}]},
+            "albums": {"items": [
+                {"uri": "spotify:album:one", "name": "Other album", "album_type": "album"},
+                {"uri": "spotify:album:two", "name": "Discovery", "album_type": "single"},
+                {"uri": "spotify:album:three", "name": "Discovery (Live)", "album_type": "album"},
+                {"uri": "spotify:album:four", "name": "DISCOVERY", "album_type": "album"}
+            ]}
+        });
+        let (base, log) = mock_server(vec![canned(200, TOKEN), canned(200, &response.to_string())]);
+        let (service, _) = service(&base, Some("r"));
+        let items = block_on(service.search("discovery", SearchKind::Album)).unwrap();
+        assert_eq!(items.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["DISCOVERY", "Discovery", "Discovery (Live)", "Other album"]);
+        assert!(log.lock().unwrap()[1].contains("type=album&limit=10"));
+    }
+
+    #[test]
+    fn album_tracks_follow_pages_and_keep_the_original_playback_offset() {
+        let (base, log) = mock_server(vec![
+            canned(200, TOKEN),
+            canned(200, r#"{"items":[null,{"uri":"spotify:track:b","track_number":2,"is_playable":false}],"next":"next-page"}"#),
+            canned(200, r#"{"items":[{"uri":"spotify:track:c","disc_number":2,"track_number":1}],"next":null}"#),
+            canned(204, ""),
+        ]);
+        let (service, _) = service(&base, Some("r"));
+        let tracks = block_on(service.album_tracks("abc")).unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert!(!tracks[0].playable);
+        assert_eq!((tracks[1].disc_number, tracks[1].position), (2, 2));
+        block_on(service.play_uri("spotify:album:abc", Some("device"), Some(tracks[1].position))).unwrap();
+        let log = log.lock().unwrap();
+        assert!(log[2].starts_with("GET /albums/abc/tracks?limit=50&offset=2"));
+        assert!(log[3].contains(r#""context_uri":"spotify:album:abc","offset":{"position":2}"#));
+    }
+
+    #[test]
+    fn liked_tracks_unwrap_saved_tracks_and_report_missing_permission() {
+        let (base, log) = mock_server(vec![
+            canned(200, TOKEN),
+            canned(200, r#"{"items":[{"track":null},{"track":{"uri":"spotify:track:a","name":"Saved","duration_ms":42000}}],"next":"next-page"}"#),
+            canned(403, r#"{"error":{"message":"Insufficient client scope"}}"#),
+        ]);
+        let (service, _) = service(&base, Some("r"));
+        let page = block_on(service.liked_tracks(50)).unwrap();
+        assert_eq!(page.next_offset, Some(52));
+        assert_eq!(page.items[0].position, 51);
+        assert_eq!(page.items[0].duration_ms, 42_000);
+        assert_eq!(block_on(service.liked_tracks(52)).unwrap_err().code, "spotify_missing_scope");
+        assert!(log.lock().unwrap()[1].starts_with("GET /me/tracks?limit=50&offset=50"));
     }
 
     #[test]
     fn play_uri_uses_the_right_body_shape() {
         let (base, log) = mock_server(vec![canned(200, TOKEN), canned(204, ""), canned(204, "")]);
         let (service, _) = service(&base, Some("r"));
-        block_on(service.play_uri("spotify:track:t", None)).unwrap();
-        block_on(service.play_uri("spotify:playlist:p", None)).unwrap();
+        block_on(service.play_uri("spotify:track:t", None, None)).unwrap();
+        block_on(service.play_uri("spotify:playlist:p", None, None)).unwrap();
         let log = log.lock().unwrap();
         assert!(log[1].contains(r#""uris":["spotify:track:t"]"#));
         assert!(log[2].contains(r#""context_uri":"spotify:playlist:p""#));
@@ -602,7 +797,7 @@ mod tests {
     fn with_no_active_device_play_uri_targets_an_idle_computer() {
         let (base, log) = mock_server(vec![canned(200, TOKEN), canned(404, NO_DEVICE), canned(200, IDLE_DEVICES), canned(204, "")]);
         let (service, _) = service(&base, Some("r"));
-        block_on(service.play_uri("spotify:playlist:p", None)).unwrap();
+        block_on(service.play_uri("spotify:playlist:p", None, None)).unwrap();
         let log = log.lock().unwrap();
         assert!(log[2].starts_with("GET /me/player/devices"));
         assert!(log[3].starts_with("PUT /me/player/play?device_id=web"));
@@ -623,7 +818,7 @@ mod tests {
     fn with_no_devices_at_all_the_real_error_is_kept() {
         let (base, _) = mock_server(vec![canned(200, TOKEN), canned(404, NO_DEVICE), canned(200, r#"{"devices":[]}"#)]);
         let (service, _) = service(&base, Some("r"));
-        assert_eq!(block_on(service.play_uri("spotify:track:t", None)).unwrap_err().code, "spotify_no_device");
+        assert_eq!(block_on(service.play_uri("spotify:track:t", None, None)).unwrap_err().code, "spotify_no_device");
     }
 
     #[test]

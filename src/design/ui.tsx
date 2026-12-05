@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { AlertCircle, Info, X } from "lucide-react";
-import { forwardRef, useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useEffect, useState, type ButtonHTMLAttributes, type ComponentPropsWithRef, type CSSProperties, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 
 interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon: LucideIcon;
@@ -36,7 +36,7 @@ export function Button({
   variant = "quiet",
   className = "",
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "quiet" | "danger" | "ghost" }) {
+}: ComponentPropsWithRef<"button"> & { variant?: "primary" | "quiet" | "danger" | "ghost" }) {
   const look = {
     primary: "bg-fg text-bg font-semibold hover:bg-white",
     quiet: "glass glass-hover text-fg",

@@ -17,8 +17,8 @@ export function focusSource(): Focus | null {
   const { byModule } = useNowPlaying.getState();
   const active = useApp.getState().activeModule;
   const entries = Object.entries(byModule).filter((e): e is [string, NowPlaying] => !!e[1]);
-  const pick =
-    entries.find(([, np]) => np.isPlaying) ?? entries.find(([id]) => id === active) ?? entries[0];
+  const current = entries.find(([id]) => id === active);
+  const pick = (current?.[1].isPlaying ? current : entries.find(([, np]) => np.isPlaying)) ?? current ?? entries[0];
   return pick ? { moduleId: pick[0], nowPlaying: pick[1] } : null;
 }
 
@@ -47,24 +47,26 @@ function runCommand(command: AfterglowCommand) {
 
 let lastSent = "";
 
-function publishToAfterglow() {
-  if (!useApp.getState().afterglowOpen) return;
+function publishToAfterglow(force = false) {
+  if (!force && !useApp.getState().afterglowOpen) return;
   const focus = focusSource();
   const payload = JSON.stringify(focus?.nowPlaying ?? null);
-  if (payload === lastSent) return;
+  if (!force && payload === lastSent) return;
   lastSent = payload;
   void emitTo("afterglow", "afterglow://now-playing", focus?.nowPlaying ?? null);
 }
 
 /** Starts the bridge. Costs nothing while AFTERGLOW is closed. */
 export async function startMediaSession() {
-  useNowPlaying.subscribe(publishToAfterglow);
+  useNowPlaying.subscribe(() => publishToAfterglow());
+  useApp.subscribe((state, previous) => {
+    if (state.activeModule !== previous.activeModule || state.afterglowOpen !== previous.afterglowOpen) {
+      publishToAfterglow(state.afterglowOpen && !previous.afterglowOpen);
+    }
+  });
   await listen<AfterglowCommand>("afterglow://command", (e) => runCommand(e.payload));
   // The overlay asks for the current state as soon as it loads.
-  await listen("afterglow://hello", () => {
-    lastSent = "";
-    publishToAfterglow();
-  });
+  await listen("afterglow://hello", () => publishToAfterglow(true));
 }
 
 /** Opens AFTERGLOW. Music is loaded first so that account playback can be shown. */

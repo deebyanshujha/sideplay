@@ -9,7 +9,7 @@ Built with Tauri 2, Rust, React and TypeScript on the system's WebView2.
 
 ## Install
 
-Run `SIDEPLAY_0.2.0_x64-setup.exe`. It installs for the current user, without administrator
+Run `SIDEPLAY_0.2.2_x64-setup.exe`. It installs for the current user, without administrator
 rights. WebView2 ships with Windows 11 and is downloaded on older systems. The installer isn't
 code-signed yet, so SmartScreen may warn the first time.
 
@@ -33,8 +33,11 @@ playing. Only closing the player ends it.
 
 - **My Spotify** plays your whole Spotify library inside SIDEPLAY, with no Spotify app or
   browser needed: SIDEPLAY shows up in Spotify as a device of its own. It has controls,
-  shuffle, repeat (playlist or song), volume, your playlists and search, and a device picker
-  to move playback to your phone or a speaker. It needs a Spotify app of your own, and the
+  shuffle, repeat, volume, and a device picker to move playback to your phone or a speaker.
+  Search defaults to Albums, with filters for Songs and Playlists. Play album opens the track
+  list, and picking a track starts playback there in the album's sequence. Your Spotify
+  playlists and Liked Songs have their own tabs. If Spotify asks for library access, reconnect
+  from Liked Songs. Account mode needs a Spotify app of your own, and the
   account needs Premium. See [Configuration](docs/CONFIGURATION.md).
 - **Embedded player** plays any Spotify link inside SIDEPLAY, with no setup. Signed out, it
   plays previews.
@@ -49,7 +52,8 @@ controls and fullscreen. Without a key, searches open in your browser.
 
 *Let the music take over.* The screen dims, the artwork moves to the centre, and one of four
 visualizers (Orbit, Pulse, Particle or Flux) follows the real audio. It takes colour from the
-artwork, or uses one you pick. Keys: 1 to 4 change style, Space plays and pauses, Esc leaves.
+artwork, or uses one you pick. Press 1 to 4 to change style, Space to play or pause, and Esc to
+leave. The left and right arrows seek by five seconds. Hold Shift to skip tracks.
 
 **Lyrics** appear beside the artwork, in time with the song, when it has synced lyrics. The line
 being sung is sharp and lit by a sweep of light that moves with it, the lines around it fall

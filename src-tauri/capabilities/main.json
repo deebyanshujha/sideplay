@@ -45,6 +45,8 @@
     "allow-spotify-transfer",
     "allow-spotify-play",
     "allow-spotify-search",
+    "allow-spotify-album-tracks",
+    "allow-spotify-liked-tracks",
     "allow-spotify-playlists",
     "allow-spotify-open-app",
     "allow-spotify-device-start",

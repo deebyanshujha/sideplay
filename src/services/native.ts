@@ -26,7 +26,10 @@ import type {
   SpotifyDevice,
   SpotifyItem,
   SpotifyPlayback,
+  SpotifySearchKind,
   SpotifyStatus,
+  SpotifyTrack,
+  SpotifyTrackPage,
   VideoItem,
   WindowState,
 } from "../types";
@@ -78,12 +81,14 @@ export const native = {
   spotifyControl: (control: SpotifyControl) => invoke<void>("spotify_control", { control }),
   spotifyDevices: () => invoke<SpotifyDevice[]>("spotify_devices"),
   spotifyTransfer: (deviceId: string, play = true) => invoke<void>("spotify_transfer", { deviceId, play }),
-  spotifyPlay: (uri: string, deviceId?: string) => invoke<void>("spotify_play", { uri, deviceId }),
+  spotifyPlay: (uri: string, deviceId?: string, offset?: number) => invoke<void>("spotify_play", { uri, deviceId, offset }),
   /** SIDEPLAY's own Spotify device: music plays here, with no other app open. */
   spotifyDeviceStart: () => invoke<void>("spotify_device_start"),
   spotifyDeviceStop: () => invoke<void>("spotify_device_stop"),
   spotifyDeviceCommand: (command: MediaCommand) => invoke<void>("spotify_device_command", { command }),
-  spotifySearch: (query: string) => invoke<SpotifyItem[]>("spotify_search", { query }),
+  spotifySearch: (query: string, kind: SpotifySearchKind) => invoke<SpotifyItem[]>("spotify_search", { query, kind }),
+  spotifyAlbumTracks: (uri: string) => invoke<SpotifyTrack[]>("spotify_album_tracks", { uri }),
+  spotifyLikedTracks: (offset: number) => invoke<SpotifyTrackPage>("spotify_liked_tracks", { offset }),
   spotifyPlaylists: () => invoke<SpotifyItem[]>("spotify_playlists"),
   /** Opens the desktop app, or the web player in the browser when it isn't installed. */
   spotifyOpenApp: () => invoke<"app" | "web">("spotify_open_app"),

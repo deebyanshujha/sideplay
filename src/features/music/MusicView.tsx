@@ -1,5 +1,5 @@
-import { ExternalLink, Laptop, ListMusic, Music2, Pause, Play, RefreshCw, Repeat, Repeat1, RotateCw, Search, Shuffle, SkipBack, SkipForward, Smartphone, Speaker, Volume1, Volume2, X } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { ExternalLink, Laptop, Music2, Pause, Play, RefreshCw, Repeat, Repeat1, RotateCw, Shuffle, SkipBack, SkipForward, Smartphone, Speaker, Volume1, Volume2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Artwork } from "../../design/Artwork";
 import { Button, Eq, formatTime, IconButton, LoadingLine, Notice, QueryField, Segmented, Slider } from "../../design/ui";
 import { useArtworkTint } from "../../hooks/useArtworkTint";
@@ -7,8 +7,10 @@ import { useSurfaceSlot } from "../../hooks/useSurfaceSlot";
 import { useTicker } from "../../hooks/useTicker";
 import { native } from "../../services/native";
 import { useApp } from "../../store/appStore";
-import type { SpotifyDevice, SpotifyItem, SpotifyMode } from "../../types";
+import type { SpotifyDevice, SpotifyMode } from "../../types";
 import { account, embedActions, useAccount, useEmbed } from "./store";
+
+import MusicLibrary from "./MusicLibrary";
 
 function DeviceIcon({ kind, size = 13 }: { kind: string; size?: number }) {
   const lowered = kind.toLowerCase();
@@ -120,10 +122,10 @@ function AccountHero() {
           "Waiting for Spotify…",
           opening === "web"
             ? "The Spotify app isn't installed, so the web player opened in your browser. Sign in there, then pick a playlist here."
-            : "Opening the Spotify app. Pick a playlist here once it's ready.",
+            : "Opening the Spotify app. Pick something to play once it's ready.",
         ]
       : here.status === "ready"
-        ? ["Ready to play", "Pick a playlist or search below. It plays right here in SIDEPLAY, with no other app needed."]
+        ? ["Ready to play", "Search for music or open your library to start listening."]
         : here.status === "starting"
           ? ["Getting the player ready…", "SIDEPLAY is connecting to Spotify so it can play music itself."]
           : [polled ? "Nothing playing on your account" : "Checking Spotify…", "Start Spotify on a device, or open the app from here."];
@@ -214,7 +216,7 @@ function AccountHero() {
           disabled={!playback.canToggle}
           onClick={account.togglePlay}
         />
-        <IconButton icon={SkipForward} label="Next" size={17} className="h-9 w-9" disabled={!playback.canNext} onClick={() => void account.control({ action: "next" })} />
+        <IconButton icon={SkipForward} label="Next" size={17} className="h-9 w-9" disabled={!playback.canNext && (playback.repeat !== "off" || !!playback.contextUri)} onClick={account.next} />
         <IconButton
           icon={playback.repeat === "track" ? Repeat1 : Repeat}
           label={{ off: "Repeat off", context: "Repeating the playlist", track: "Repeating this song" }[playback.repeat]}
@@ -244,67 +246,11 @@ function AccountHero() {
   );
 }
 
-const ItemRow = memo(function ItemRow({ item }: { item: SpotifyItem }) {
-  const playingUri = useAccount((s) => s.playback?.uri);
-  return (
-    <button
-      type="button"
-      onClick={() => void account.playUri(item.uri)}
-      className="group flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-white/6"
-    >
-      <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-[11px] bg-raised shadow-[0_6px_16px_-8px_rgba(0,0,0,0.8)]">
-        {item.artwork ? <img src={item.artwork} alt="" loading="lazy" className="h-full w-full object-cover" /> : <ListMusic size={14} className="absolute inset-0 m-auto text-faint" />}
-        <span className="absolute inset-0 grid place-items-center bg-black/50 opacity-0 transition group-hover:opacity-100">
-          <Play size={13} fill="currentColor" />
-        </span>
-      </div>
-      <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[13px] font-medium ${playingUri === item.uri ? "text-ice" : ""}`}>{item.name}</span>
-        <span className="mt-0.5 block truncate text-[11.5px] text-muted">
-          {item.kind !== "track" && <span className="capitalize">{item.kind} · </span>}
-          {item.subtitle}
-        </span>
-      </span>
-    </button>
-  );
-});
-
-function Library() {
-  const playlists = useAccount((s) => s.playlists);
-  const results = useAccount((s) => s.results);
-  const query = useAccount((s) => s.query);
-  const searching = useAccount((s) => s.searching);
-  const list = query ? results : playlists;
-
-  useEffect(() => {
-    if (playlists.length === 0) void account.loadLibrary();
-  }, [playlists.length]);
-
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
-      <QueryField
-        icon={Search}
-        placeholder="Search Spotify"
-        initial={query}
-        onSubmit={(q) => void account.search(q)}
-        trailing={query ? <IconButton icon={X} label="Clear search" onClick={account.clearSearch} /> : undefined}
-      />
-      <p className="eyebrow mt-1 px-1">{query ? `Results · up to 10 per type` : "Your playlists"}</p>
-      {searching && <LoadingLine />}
-      <div className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2">
-        {list.map((item) => (
-          <ItemRow key={item.uri} item={item} />
-        ))}
-        {!searching && list.length === 0 && <p className="px-1 text-xs text-faint">{query ? "Nothing found." : "No playlists yet."}</p>}
-      </div>
-    </div>
-  );
-}
-
 function AccountMode() {
   const status = useAccount((s) => s.status);
   const error = useAccount((s) => s.error);
   const here = useAccount((s) => s.here);
+  const browsingAlbum = useAccount((s) => !!s.album);
 
   const errorNotice = error && (
     <Notice
@@ -383,11 +329,11 @@ function AccountMode() {
         </Notice>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto @[720px]:flex-row @[720px]:overflow-hidden">
-        <div className="shrink-0 @[720px]:w-[320px] @[720px]:overflow-y-auto">
+        <div className={`shrink-0 @[720px]:order-none @[720px]:w-[320px] @[720px]:overflow-y-auto ${browsingAlbum ? "order-2" : ""}`}>
           <AccountHero />
         </div>
-        <div className="flex min-h-[260px] min-w-0 flex-1 flex-col">
-          <Library />
+        <div className={`flex min-w-0 flex-1 flex-col ${browsingAlbum ? "min-h-[350px]" : "min-h-[260px]"} @[720px]:min-h-0`}>
+          <MusicLibrary />
         </div>
       </div>
     </div>

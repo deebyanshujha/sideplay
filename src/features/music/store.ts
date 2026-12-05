@@ -6,7 +6,7 @@ import { asAppError, events, native } from "../../services/native";
 import { closeSurface, ensureSurface, isSurfaceOpen } from "../../services/surfaces";
 import { useApp } from "../../store/appStore";
 import { useNowPlaying } from "../../store/nowPlaying";
-import type { AppError, DeviceEvent, MediaCommand, MediaEvent, PlayerState, SpotifyControl, SpotifyDevice, SpotifyItem, SpotifyPlayback, SpotifyRepeat, SpotifyStatus } from "../../types";
+import type { AppError, DeviceEvent, MediaCommand, MediaEvent, PlayerState, SpotifyControl, SpotifyDevice, SpotifyItem, SpotifyPlayback, SpotifyRepeat, SpotifySearchKind, SpotifyStatus, SpotifyTrack } from "../../types";
 
 export const MUSIC_MODULE = "spotify";
 
@@ -78,7 +78,45 @@ export const useEmbed = create<EmbedState>(() => embedInitial);
 
 // ---- Account: remote control of playback on the user's Spotify devices. ----
 
-interface AccountState {
+interface TrackList {
+  tracks: SpotifyTrack[];
+  loading: boolean;
+  error: AppError | null;
+}
+
+const emptyTracks: TrackList = { tracks: [], loading: false, error: null };
+const initialLibrary = {
+  libraryView: "search" as "search" | "playlists" | "liked",
+  searchKind: "album" as SpotifySearchKind,
+  results: [] as SpotifyItem[],
+  query: "",
+  searching: false,
+  searchError: null as AppError | null,
+  playlists: null as SpotifyItem[] | null,
+  playlistsLoading: false,
+  playlistsError: null as AppError | null,
+  album: null as (TrackList & { item: SpotifyItem }) | null,
+  liked: { ...emptyTracks, nextOffset: 0 as number | null },
+};
+
+let libraryVersion = 0;
+let searchVersion = 0;
+let albumVersion = 0;
+let playVersion = 0;
+let pendingPlay: number | null = null;
+let playTail = Promise.resolve();
+
+function resetLibrary() {
+  libraryVersion++;
+  searchVersion++;
+  albumVersion++;
+  playVersion++;
+  pendingPlay = null;
+  useAccount.setState(initialLibrary);
+}
+
+interface AccountState extends Omit<typeof initialLibrary, "liked"> {
+  liked: TrackList & { nextOffset: number | null };
   status: SpotifyStatus;
   clientId: string | null;
   playback: SpotifyPlayback | null;
@@ -87,10 +125,6 @@ interface AccountState {
   polled: boolean;
   error: AppError | null;
   devices: SpotifyDevice[];
-  playlists: SpotifyItem[];
-  results: SpotifyItem[];
-  query: string;
-  searching: boolean;
   /** Which Spotify was opened and is being waited for as a device. */
   opening: "app" | "web" | null;
   /** SIDEPLAY's own Spotify device, which plays the audio right here. */
@@ -111,10 +145,7 @@ export const useAccount = create<AccountState>(() => ({
   polled: false,
   error: null,
   devices: [],
-  playlists: [],
-  results: [],
-  query: "",
-  searching: false,
+  ...initialLibrary,
   opening: null,
   here: { status: "off", deviceId: null, problem: null },
 }));
@@ -147,6 +178,7 @@ const playingHere = () => {
 
 let deviceListening: Promise<unknown> | null = null;
 let startTimer: ReturnType<typeof setTimeout> | undefined;
+let autoAdvancedUri: string | null = null;
 
 function onDeviceEvent(event: DeviceEvent) {
   switch (event.type) {
@@ -177,6 +209,7 @@ function onDeviceEvent(event: DeviceEvent) {
       if (!here.deviceId) break;
       const wasPlaying = playingHere();
       const sameDevice = previous?.device?.id === here.deviceId;
+      const endedStandalone = event.paused && event.durationMs > 0 && event.positionMs >= event.durationMs - 1200 && !event.contextUri && event.repeat === 0;
       sdkStateAt = Date.now();
       useAccount.setState({
         fetchedAt: Date.now(),
@@ -188,6 +221,7 @@ function onDeviceEvent(event: DeviceEvent) {
           title: event.title,
           subtitle: event.artists,
           uri: event.uri,
+          contextUri: event.contextUri,
           artwork: event.artwork,
           device: {
             id: here.deviceId,
@@ -209,6 +243,10 @@ function onDeviceEvent(event: DeviceEvent) {
       });
       publish();
       if (!wasPlaying && playingHere()) onSurfacePlaying("spotify");
+      if (endedStandalone && event.uri && autoAdvancedUri !== event.uri) {
+        autoAdvancedUri = event.uri;
+        void account.playSuggested(event.uri, event.artists);
+      }
       break;
     }
     case "deviceIdle":
@@ -435,6 +473,14 @@ async function pollOnce(generation: number) {
   try {
     const playback = await account.fetchPlayback();
     if (generation !== pollGeneration) return;
+    if (
+      playback && !playback.isPlaying && playback.durationMs > 0 &&
+      playback.progressMs >= playback.durationMs - 1500 && playback.repeat === "off" &&
+      !playback.contextUri && playback.uri && autoAdvancedUri !== playback.uri
+    ) {
+      autoAdvancedUri = playback.uri;
+      void account.playSuggested(playback.uri, playback.subtitle);
+    }
     schedule(playback?.isPlaying ? POLL_PLAYING_MS : POLL_IDLE_MS, generation);
   } catch (e) {
     if (generation !== pollGeneration) return;
@@ -481,6 +527,7 @@ useApp.subscribe((state, previous) => {
 export const account = {
   async refreshStatus() {
     const status = await native.spotifyStatus();
+    if (!status.connected && useAccount.getState().status.connected) resetLibrary();
     useAccount.setState({ status });
     return status;
   },
@@ -507,6 +554,7 @@ export const account = {
   async saveClientId(clientId: string): Promise<AppError | null> {
     try {
       const status = await native.spotifySetClientId(clientId || null);
+      if (useAccount.getState().clientId !== (clientId.trim() || null)) resetLibrary();
       useAccount.setState({ status, clientId: clientId.trim() || null, error: null });
       return null;
     } catch (e) {
@@ -518,11 +566,12 @@ export const account = {
     useAccount.setState((s) => ({ status: { ...s.status, connecting: true }, error: null }));
     try {
       const status = await native.spotifyConnect();
+      // Keep the navigation in place when granting the new library permission.
+      useAccount.setState({ liked: initialLibrary.liked });
       useAccount.setState({ status });
       // A new login may carry the permission the device was missing.
       if (useAccount.getState().here.status === "failed") await account.restartHere();
       syncPolling();
-      void account.loadLibrary();
     } catch (e) {
       const error = asAppError(e);
       useAccount.setState({ error: error.code === "spotify_cancelled" ? null : error });
@@ -541,7 +590,8 @@ export const account = {
 
   async disconnect() {
     const status = await native.spotifyDisconnect();
-    useAccount.setState({ status, playback: null, devices: [], playlists: [], results: [], error: null, polled: false });
+    resetLibrary();
+    useAccount.setState({ status, playback: null, devices: [], error: null, polled: false });
     syncPolling();
     publish();
   },
@@ -639,33 +689,71 @@ export const account = {
   },
 
   /** Plays here when SIDEPLAY's own device is up, otherwise wherever Spotify is. */
-  async playUri(uri: string) {
+  playUri(uri: string, offset?: number) {
+    const request = ++playVersion;
+    pendingPlay = request;
+    playTail = playTail.then(() => account.startPlayback(uri, offset, request)).finally(() => {
+      if (pendingPlay === request) pendingPlay = null;
+    });
+    return playTail;
+  },
+
+  async startPlayback(uri: string, offset: number | undefined, request: number) {
+    if (request !== playVersion) return;
     try {
       try {
-        await native.spotifyPlay(uri, hereId() ?? undefined);
+        await native.spotifyPlay(uri, hereId() ?? undefined, offset);
       } catch (e) {
-        if (asAppError(e).code !== "spotify_device_gone") throw e;
+        if (request !== playVersion || asAppError(e).code !== "spotify_device_gone") throw e;
         useAccount.setState({ error: asAppError(e) });
         const revived = await reviveHere();
+        if (request !== playVersion) return;
         try {
           // A fresh device can take a moment before Spotify accepts commands for it.
           if (!revived) throw e;
-          await native.spotifyPlay(uri, revived).catch(async (again) => {
+          await native.spotifyPlay(uri, revived, offset).catch(async (again) => {
             if (asAppError(again).code !== "spotify_device_gone") throw again;
             await new Promise((r) => setTimeout(r, 1500));
-            await native.spotifyPlay(uri, revived);
+            if (request === playVersion) await native.spotifyPlay(uri, revived, offset);
           });
         } catch {
           // Still nothing here: play wherever Spotify is active instead.
-          await native.spotifyPlay(uri, undefined);
+          if (request === playVersion) await native.spotifyPlay(uri, undefined, offset);
         }
       }
+      if (request !== playVersion) return;
       useAccount.setState({ error: null });
-      setTimeout(() => void account.fetchPlayback().catch(() => {}), 600);
+      setTimeout(() => {
+        if (request === playVersion) void account.fetchPlayback().catch(() => {});
+      }, 600);
     } catch (e) {
+      if (request !== playVersion) return;
       useAccount.setState({ error: asAppError(e) });
       if (asAppError(e).code === "spotify_no_device") void account.loadDevices();
     }
+  },
+
+  /** Advance a standalone track with a different track from the same artist. */
+  async playSuggested(currentUri: string, artists: string) {
+    const request = playVersion;
+    const state = useAccount.getState();
+    if (pendingPlay !== null || state.playback?.repeat !== "off" || state.playback?.contextUri) return;
+    const query = artists.split(",")[0]?.trim();
+    if (!query) return;
+    try {
+      const candidates = await native.spotifySearch(query, "track");
+      if (request !== playVersion || useAccount.getState().playback?.uri !== currentUri) return;
+      const tracks = candidates.filter((item) => item.kind === "track" && item.uri !== currentUri);
+      if (tracks.length) await account.playUri(tracks[Math.floor(Math.random() * tracks.length)].uri);
+    } catch (e) {
+      if (request === playVersion) useAccount.setState({ error: asAppError(e) });
+    }
+  },
+
+  next() {
+    const p = useAccount.getState().playback;
+    if (p && p.repeat === "off" && !p.contextUri && p.uri) void account.playSuggested(p.uri, p.subtitle);
+    else void account.control({ action: "next" });
   },
 
   async loadDevices() {
@@ -730,30 +818,63 @@ export const account = {
   },
 
   async loadLibrary() {
+    if (useAccount.getState().playlistsLoading) return;
+    const version = libraryVersion;
+    useAccount.setState({ playlistsLoading: true, playlistsError: null });
     try {
-      useAccount.setState({ playlists: await native.spotifyPlaylists() });
+      const playlists = await native.spotifyPlaylists();
+      if (version === libraryVersion) useAccount.setState({ playlists });
     } catch (e) {
-      useAccount.setState({ error: asAppError(e) });
-    }
-  },
-
-  async search(query: string) {
-    useAccount.setState({ query });
-    if (!query.trim()) {
-      useAccount.setState({ results: [] });
-      return;
-    }
-    useAccount.setState({ searching: true });
-    try {
-      useAccount.setState({ results: await native.spotifySearch(query), error: null });
-    } catch (e) {
-      useAccount.setState({ error: asAppError(e) });
+      if (version === libraryVersion) useAccount.setState({ playlistsError: asAppError(e) });
     } finally {
-      useAccount.setState({ searching: false });
+      if (version === libraryVersion) useAccount.setState({ playlistsLoading: false });
     }
   },
 
-  clearSearch() {
-    useAccount.setState({ results: [], query: "" });
+  async search(query: string, kind = useAccount.getState().searchKind) {
+    const version = ++searchVersion;
+    query = query.trim();
+    useAccount.setState({ query, searchKind: kind, searching: !!query, searchError: null, results: [] });
+    if (!query) return;
+    try {
+      const results = await native.spotifySearch(query, kind);
+      if (version === searchVersion) useAccount.setState({ results });
+    } catch (e) {
+      if (version === searchVersion) useAccount.setState({ searchError: asAppError(e) });
+    } finally {
+      if (version === searchVersion) useAccount.setState({ searching: false });
+    }
+  },
+
+  async loadAlbum(item: SpotifyItem) {
+    const version = ++albumVersion;
+    useAccount.setState({ album: { ...emptyTracks, item, loading: true } });
+    try {
+      const tracks = await native.spotifyAlbumTracks(item.uri);
+      if (version === albumVersion) useAccount.setState({ album: { ...emptyTracks, item, tracks } });
+    } catch (e) {
+      if (version === albumVersion) useAccount.setState({ album: { ...emptyTracks, item, error: asAppError(e) } });
+    }
+  },
+
+  closeAlbum() {
+    albumVersion++;
+    useAccount.setState({ album: null });
+  },
+
+  async loadLiked() {
+    const { liked } = useAccount.getState();
+    if (liked.loading || liked.nextOffset === null) return;
+    const version = libraryVersion;
+    useAccount.setState({ liked: { ...liked, loading: true, error: null } });
+    try {
+      const page = await native.spotifyLikedTracks(liked.nextOffset);
+      if (version !== libraryVersion) return;
+      useAccount.setState({
+        liked: { tracks: [...liked.tracks, ...page.items], loading: false, error: null, nextOffset: page.nextOffset },
+      });
+    } catch (e) {
+      if (version === libraryVersion) useAccount.setState({ liked: { ...liked, loading: false, error: asAppError(e) } });
+    }
   },
 };

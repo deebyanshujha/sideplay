@@ -69,6 +69,8 @@ export function useLyrics(np: NowPlaying | null, enabled: boolean): LyricsState 
     // The key captures everything that identifies the song.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled]);
+  if (!enabled || !key) return { status: "off" };
+  if (state.status === "ready" && state.key !== key) return { status: "loading" };
   return state;
 }
 

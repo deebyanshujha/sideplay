@@ -183,6 +183,7 @@ export interface SpotifyPlayback {
   title: string;
   subtitle: string;
   uri: string | null;
+  contextUri: string | null;
   artwork: string | null;
   device: SpotifyDevice | null;
   canSeek: boolean;
@@ -204,6 +205,7 @@ export type DeviceEvent =
       positionMs: number;
       durationMs: number;
       uri: string | null;
+      contextUri: string | null;
       title: string;
       artists: string;
       artwork: string | null;
@@ -225,6 +227,21 @@ export interface SpotifyItem {
   name: string;
   subtitle: string;
   artwork: string | null;
+}
+
+export type SpotifySearchKind = "album" | "track" | "playlist";
+
+export interface SpotifyTrack extends SpotifyItem {
+  durationMs: number;
+  discNumber: number;
+  trackNumber: number;
+  playable: boolean;
+  position: number;
+}
+
+export interface SpotifyTrackPage {
+  items: SpotifyTrack[];
+  nextOffset: number | null;
 }
 
 export type SpotifyControl =

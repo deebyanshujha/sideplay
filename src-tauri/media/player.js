@@ -293,6 +293,7 @@
         positionMs: state.position || 0,
         durationMs: track.duration_ms || state.duration || 0,
         uri: track.uri || null,
+        contextUri: state.context && state.context.uri || null,
         title: track.name || "",
         artists: (track.artists || []).map((a) => a.name).join(", "),
         artwork: image ? image.url : null,
