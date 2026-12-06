@@ -197,6 +197,7 @@ export default function AfterglowApp() {
     canvasGl.current.style.opacity = usesGl ? "1" : "0";
     if (!usesGl) canvas2d.current.getContext("2d")?.clearRect(0, 0, canvas2d.current.width, canvas2d.current.height);
     const signal = createSignal();
+    let lyricBeat = 0;
     let last = performance.now();
     let raf = 0;
     let frames = 0;
@@ -216,8 +217,11 @@ export default function AfterglowApp() {
       renderer.draw(signal, scene);
       // The artwork itself breathes with the bass, by a few percent at most.
       if (art.current && !scene.reducedMotion) art.current.style.setProperty("--beat", String(1 + signal.bass * 0.035 * scene.intensity));
-      // The lyrics follow the same bass, unless motion is reduced.
-      root.current?.style.setProperty("--pulse", scene.reducedMotion ? "0" : signal.bass.toFixed(3));
+      // A quick attack and slower release make the lyric motion follow the beat.
+      const target = Math.min(1, (signal.bass * 0.56 + signal.kick * 0.68) * scene.intensity);
+      const response = target > lyricBeat ? 0.026 : 0.13;
+      lyricBeat += (target - lyricBeat) * (1 - Math.exp(-dt / response));
+      root.current?.style.setProperty("--pulse", scene.reducedMotion ? "0" : lyricBeat.toFixed(3));
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -369,11 +373,12 @@ export default function AfterglowApp() {
         </div>
       </div>
 
-      {/* Lyrics, in the right half. */}
       <div
-        className="afterglow-lyrics-panel absolute transition-[opacity,transform] duration-700 ease-out-soft"
+        className="afterglow-lyrics-panel absolute overflow-hidden transition-[opacity,transform] duration-700 ease-out-soft"
         style={{ opacity: showLyrics && on ? 1 : 0, transform: showLyrics ? "translateX(0)" : "translateX(4vw)" }}
         aria-hidden={!showLyrics}
+        data-reactive={!!np?.isPlaying && !np.stalled}
+        data-reduced-flashing={!!a?.reducedFlashing}
       >
         {lyrics.status === "ready" &&
           np &&
@@ -384,7 +389,6 @@ export default function AfterglowApp() {
               delay={timing.delay}
               colour={palette[0]}
               reducedMotion={reducedMotion}
-              reducedFlashing={!!a?.reducedFlashing}
               onPick={(delay) => setTiming({ delay: Math.round(delay * 10) / 10, by: "you" })}
               onSeek={np.canSeek ? seek : undefined}
             />

@@ -1,5 +1,5 @@
-// The sung line stays legible at the same size as adjacent lines, with a left marker
-// and a colour sweep driven by playback time.
+// A playback-timed colour sweep follows the sung line, with room for its beat motion
+// inside each row. The other lines fade with distance from the current lyric.
 //
 // Timing: lines come with timestamps, chosen to match this recording's length.
 // Clicking a line plays the song from that line. Double-clicking says "this one, now",
@@ -95,7 +95,6 @@ export function LyricsView({
   delay,
   colour,
   reducedMotion,
-  reducedFlashing,
   onPick,
   onSeek,
 }: {
@@ -105,7 +104,6 @@ export function LyricsView({
   delay: number;
   colour: Rgb;
   reducedMotion: boolean;
-  reducedFlashing: boolean;
   /** The listener clicked a line: it's the one being sung now. */
   onPick: (delay: number) => void;
   /** The listener clicked a line to hear it: play from there. Absent when the source can't seek. */
@@ -185,7 +183,8 @@ export function LyricsView({
   const style = useMemo(
     () =>
       ({
-        "--lit": `color-mix(in srgb, rgb(${r} ${g} ${b}) 35%, white)`,
+        "--lit": `color-mix(in srgb, rgb(${r} ${g} ${b}) 29%, white)`,
+        "--lyric-halo": `color-mix(in srgb, rgb(${r} ${g} ${b}) 70%, #f1edff)`,
         transitionDuration: reducedMotion ? "0ms" : "520ms",
       }) as CSSProperties,
     [r, g, b, reducedMotion],
@@ -198,8 +197,7 @@ export function LyricsView({
   return (
     <div
       ref={viewport}
-      className="relative h-full w-full overflow-hidden"
-      style={{ maskImage: "linear-gradient(to bottom, transparent 0%, #000 22%, #000 70%, transparent 100%)" }}
+      className="afterglow-lyrics-viewport relative h-full w-full overflow-hidden"
     >
       <div ref={column} className="lyrics-column absolute inset-x-0 top-0 flex flex-col transition-transform ease-out-soft" style={style}>
         {index < 0 && inBreak && (
@@ -234,7 +232,9 @@ export function LyricsView({
               className="afterglow-lyric display cursor-pointer"
               style={{ "--line-opacity": lyricOpacity[distance + 3] ?? 0, transitionDuration: reducedMotion ? "0ms" : "300ms" } as CSSProperties}
             >
-              <span className={isNow && !reducedFlashing ? "afterglow-lyric-sweep" : undefined}>{line.text || " "}</span>
+              <span className="afterglow-lyric-text">
+                <span className="afterglow-lyric-ink">{line.text || " "}</span>
+              </span>
             </p>
           );
         })}
@@ -270,14 +270,13 @@ export function PlainLyricsView({ lyrics, np }: { lyrics: Lyrics; np: NowPlaying
   return (
     <div
       ref={viewport}
-      className="relative h-full w-full overflow-hidden"
-      style={{ maskImage: "linear-gradient(to bottom, transparent 0%, #000 25%, #000 75%, transparent 100%)" }}
+      className="afterglow-lyrics-viewport relative h-full w-full overflow-hidden"
     >
       <div ref={column} className="absolute inset-x-0 top-0 flex flex-col gap-1 will-change-transform">
         {lyrics.plain.map((line, i) =>
           line ? (
             <p key={i} className="afterglow-lyric afterglow-lyric-plain display">
-              {line}
+              <span className="afterglow-lyric-text">{line}</span>
             </p>
           ) : (
             <span key={i} className="h-4" />

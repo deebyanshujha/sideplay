@@ -262,46 +262,77 @@ button {
 .afterglow-lyrics-panel {
   top: 15vh;
   left: 49vw;
-  width: 45vw;
+  width: min(45vw, 850px);
   height: 69vh;
-  border-inline-start: 1px solid color-mix(in srgb, rgb(var(--afterglow-color)) 46%, #fff6);
-  border-radius: 0 16px 16px 0;
-  background: linear-gradient(90deg, rgb(6 9 13 / 0.72), rgb(6 9 13 / 0.38));
+  --lyric-motion: 0;
+}
+
+.afterglow-lyrics-panel[data-reactive="true"] {
+  --lyric-motion: var(--pulse, 0);
+}
+
+.afterglow-lyrics-viewport {
+  mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 84%, transparent);
 }
 
 .afterglow-lyric {
-  position: relative;
-  padding: 0.28em clamp(14px, 2.25vw, 38px);
+  overflow: clip;
+  padding: 0.34em clamp(18px, 2.5vw, 40px);
   font-size: clamp(19px, 2.5vw, 44px);
   font-weight: 650;
-  line-height: 1.46;
+  line-height: 1.45;
   overflow-wrap: anywhere;
   color: #f4f6f9;
   opacity: var(--line-opacity, 1);
   transition-property: opacity;
 }
 
-.afterglow-lyric[aria-current="true"]::before {
-  content: "";
-  position: absolute;
-  inset-block: 0.38em;
-  inset-inline-start: 4px;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--lit);
+.afterglow-lyric-text {
+  display: block;
+  transform-origin: left center;
+  text-shadow: 0 1px 3px #05070de6;
 }
 
-.afterglow-lyric-sweep {
-  background-image: linear-gradient(90deg, var(--lit) var(--sweep, 0%), #f4f6f9 calc(var(--sweep, 0%) + 9%));
+.afterglow-lyric[aria-current="true"] .afterglow-lyric-text {
+  color: var(--lit);
+  transform: translateY(calc(-4px * var(--lyric-motion))) scaleX(calc(1 + 0.028 * var(--lyric-motion)));
+}
+
+.afterglow-lyric[aria-current="true"] .afterglow-lyric-ink {
+  --sweep-highlight: color-mix(in srgb, var(--lit), white 60%);
+  --sweep-trail: #eaecf4;
+  --halo-radius: 2px;
+  background-image: linear-gradient(100deg, var(--lit), var(--sweep-highlight) var(--sweep, 0%), var(--sweep-trail) calc(var(--sweep, 0%) + 20%));
   background-clip: text;
   color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 1px 2px #05070dbb)
+    drop-shadow(0 0 var(--halo-radius) var(--lyric-halo));
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 
+.afterglow-lyrics-panel[data-reduced-flashing="false"] .afterglow-lyric[aria-current="true"] .afterglow-lyric-ink {
+  --sweep-highlight: #fff;
+  --sweep-trail: #d5d9e6;
+  --halo-radius: calc(1.5px + var(--lyric-motion) * 8px);
+}
+
+@media (forced-colors: active) {
+  .afterglow-lyric[aria-current="true"] .afterglow-lyric-ink {
+    color: CanvasText;
+    background: none;
+    filter: none;
+  }
+}
+
 .afterglow-lyric-plain {
   font-size: clamp(17px, 1.7vw, 28px);
-  color: #d5dbe1;
+  color: color-mix(in srgb, rgb(var(--afterglow-color)) 16%, #f4f6f9);
+}
+
+.afterglow-lyric-plain .afterglow-lyric-text {
+  transform: translateY(calc(-2px * var(--lyric-motion))) scaleX(calc(1 + 0.014 * var(--lyric-motion)));
 }
 
 @media (max-aspect-ratio: 5/4) {
@@ -323,7 +354,7 @@ button {
 .break-dot {
   --filled: clamp(0, var(--wait, 0) * 3 - var(--i), 1);
   opacity: calc(0.16 + var(--filled) * 0.84);
-  transform: scale(calc(0.78 + var(--filled) * 0.22 + var(--pulse, 0) * 0.14));
+  transform: scale(calc(0.78 + var(--filled) * 0.22 + var(--lyric-motion) * 0.14));
 }
 
 .range {

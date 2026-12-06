@@ -9,7 +9,7 @@ Built with Tauri 2, Rust, React and TypeScript on the system's WebView2.
 
 ## Install
 
-Run `SIDEPLAY_0.2.3_x64-setup.exe`. It installs for the current user, without administrator
+Run `SIDEPLAY_0.2.4_x64-setup.exe`. It installs for the current user, without administrator
 rights. WebView2 ships with Windows 11 and is downloaded on older systems. The installer isn't
 code-signed yet, so SmartScreen may warn the first time.
 
@@ -56,9 +56,8 @@ artwork, or uses one you pick. Press 1 to 4 to change style, Space to play or pa
 leave. The left and right arrows seek by five seconds. Hold Shift to skip tracks.
 
 **Lyrics** appear beside the artwork, in time with the song, when it has synced lyrics. The line
-being sung has a left marker and a colour sweep. Nearby lines stay readable while fading
-with distance. Breaks show three
-dots that fill up until the singing starts again. Lyrics come from four free sources, so
+being sung moves with the beat and catches a sweep of colour. Nearby lines fade with distance.
+Breaks show three dots that fill up until the singing starts again. Lyrics come from four free sources, so
 most Indian songs have them too. L shows or hides them; double-click the line you're hearing,
 or use **[** and **]**, to re-time them. Turn them off under Settings → AFTERGLOW.
 
