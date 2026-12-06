@@ -75,7 +75,6 @@ pub struct Item {
 pub enum SearchKind {
     Album,
     Track,
-    Playlist,
 }
 
 impl SearchKind {
@@ -83,7 +82,6 @@ impl SearchKind {
         match self {
             Self::Album => ("album", "albums"),
             Self::Track => ("track", "tracks"),
-            Self::Playlist => ("playlist", "playlists"),
         }
     }
 }
@@ -102,8 +100,8 @@ pub struct Track {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TrackPage {
-    pub items: Vec<Track>,
+pub struct Page<T> {
+    pub items: Vec<T>,
     next_offset: Option<u32>,
 }
 
@@ -140,7 +138,7 @@ fn api_error(status: u16, retry_after: Option<u64>, body: &str) -> AppError {
         ),
         403 if lowered.contains("scope") => AppError::new(
             "spotify_missing_scope",
-            "Reconnect Spotify to grant access to your liked songs.",
+            "Reconnect Spotify to grant access to your saved albums and liked songs.",
         ),
         403 if reason == "UNKNOWN" || reason.is_empty() => AppError::new(
             "spotify_forbidden",
@@ -333,7 +331,14 @@ fn album_rank(value: &Value, item: &Item, query: &str) -> (u8, u8) {
     (relevance, release)
 }
 
-fn parse_track_page(page: &Value, offset: u32, saved: bool) -> TrackPage {
+fn next_page_offset(page: &Value, offset: u32, count: usize) -> Option<u32> {
+    if count == 0 || page.get("next").and_then(Value::as_str).is_none() {
+        return None;
+    }
+    offset.checked_add(count as u32)
+}
+
+fn parse_track_page(page: &Value, offset: u32, saved: bool) -> Page<Track> {
     let mut items = Vec::new();
     let mut next_offset = None;
     if let Some(entries) = page.get("items").and_then(Value::as_array) {
@@ -353,11 +358,9 @@ fn parse_track_page(page: &Value, offset: u32, saved: bool) -> TrackPage {
                 position: offset.saturating_add(index as u32),
             });
         }
-        if !entries.is_empty() && page.get("next").and_then(Value::as_str).is_some() {
-            next_offset = offset.checked_add(entries.len() as u32);
-        }
+        next_offset = next_page_offset(page, offset, entries.len());
     }
-    TrackPage { items, next_offset }
+    Page { items, next_offset }
 }
 
 /// The name SIDEPLAY's own device registers with Spotify.
@@ -527,21 +530,26 @@ impl SpotifyService {
         }
     }
 
-    pub async fn liked_tracks(&self, offset: u32) -> AppResult<TrackPage> {
+    pub async fn liked_tracks(&self, offset: u32) -> AppResult<Page<Track>> {
         self.track_page("/me/tracks", offset, true).await
     }
 
-    async fn track_page(&self, path: &str, offset: u32, saved: bool) -> AppResult<TrackPage> {
-        let params = [("limit", "50".to_string()), ("offset", offset.to_string())];
-        let value = self.send(Method::GET, path, &params, None).await?
-            .ok_or_else(|| AppError::new("spotify_api", "Spotify returned an unreadable track list."))?;
+    async fn track_page(&self, path: &str, offset: u32, saved: bool) -> AppResult<Page<Track>> {
+        let value = self.library_page(path, offset).await?;
         Ok(parse_track_page(&value, offset, saved))
     }
 
-    pub async fn playlists(&self) -> AppResult<Vec<Item>> {
-        let params = [("limit", "30".to_string())];
-        let value = self.send(Method::GET, "/me/playlists", &params, None).await?;
-        Ok(parse_items(value.as_ref(), "playlist"))
+    async fn library_page(&self, path: &str, offset: u32) -> AppResult<Value> {
+        let params = [("limit", "50".to_string()), ("offset", offset.to_string())];
+        self.send(Method::GET, path, &params, None).await?
+            .ok_or_else(|| AppError::new("spotify_api", "Spotify returned an unreadable list."))
+    }
+
+    pub async fn saved_albums(&self, offset: u32) -> AppResult<Page<Item>> {
+        let page = self.library_page("/me/albums", offset).await?;
+        let entries = page.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let items = entries.iter().filter_map(|entry| parse_item(entry.get("album")?, "album")).collect();
+        Ok(Page { items, next_offset: next_page_offset(&page, offset, entries.len()) })
     }
 }
 
@@ -775,6 +783,21 @@ mod tests {
         assert_eq!(page.items[0].duration_ms, 42_000);
         assert_eq!(block_on(service.liked_tracks(52)).unwrap_err().code, "spotify_missing_scope");
         assert!(log.lock().unwrap()[1].starts_with("GET /me/tracks?limit=50&offset=50"));
+    }
+
+    #[test]
+    fn saved_albums_unwrap_items_and_paginate_past_null_entries() {
+        let (base, log) = mock_server(vec![
+            canned(200, TOKEN),
+            canned(200, r#"{"items":[{"album":null},{"album":{"uri":"spotify:album:a","name":"Saved","artists":[{"name":"Artist"}]}}],"next":"next-page"}"#),
+        ]);
+        let (service, _) = service(&base, Some("r"));
+        let page = block_on(service.saved_albums(50)).unwrap();
+        assert_eq!(page.next_offset, Some(52));
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].kind, "album");
+        assert_eq!(page.items[0].subtitle, "Artist");
+        assert!(log.lock().unwrap()[1].starts_with("GET /me/albums?limit=50&offset=50"));
     }
 
     #[test]

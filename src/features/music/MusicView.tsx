@@ -8,7 +8,7 @@ import { useTicker } from "../../hooks/useTicker";
 import { native } from "../../services/native";
 import { useApp } from "../../store/appStore";
 import type { SpotifyDevice, SpotifyMode } from "../../types";
-import { account, embedActions, useAccount, useEmbed } from "./store";
+import { account, embedActions, playbackIsPlaying, useAccount, useEmbed } from "./store";
 
 import MusicLibrary from "./MusicLibrary";
 
@@ -108,12 +108,14 @@ function Devices({ onPicked }: { onPicked?: () => void }) {
 
 function AccountHero() {
   const playback = useAccount((s) => s.playback);
+  const playing = useAccount(playbackIsPlaying);
+  const intent = useAccount((s) => s.playIntent?.deviceId === (s.playback?.device?.id ?? null) ? s.playIntent : null);
   const fetchedAt = useAccount((s) => s.fetchedAt);
   const polled = useAccount((s) => s.polled);
   const opening = useAccount((s) => s.opening);
   const here = useAccount((s) => s.here);
   const [showDevices, setShowDevices] = useState(false);
-  const now = useTicker(!!playback?.isPlaying);
+  const now = useTicker(playing);
   useArtworkTint(playback?.artwork);
 
   if (!playback) {
@@ -130,13 +132,10 @@ function AccountHero() {
           ? ["Getting the player ready…", "SIDEPLAY is connecting to Spotify so it can play music itself."]
           : [polled ? "Nothing playing on your account" : "Checking Spotify…", "Start Spotify on a device, or open the app from here."];
     return (
-      <div className="flex flex-col items-center gap-3 py-6 text-center">
-        <div className="glass grid h-16 w-16 place-items-center rounded-2xl text-faint">
-          <Speaker size={24} strokeWidth={1.4} />
-        </div>
+      <div className="music-panel flex flex-col gap-2 p-3.5 @[720px]:p-5">
         <div>
-          <p className="display text-[15px] font-semibold">{heading}</p>
-          <p className="mt-1 max-w-72 text-xs text-muted">{detail}</p>
+          <p className="display flex items-center gap-2 text-sm font-semibold"><Speaker size={15} className="text-music-accent" />{heading}</p>
+          {here.status !== "ready" && <p className="mt-1 text-xs text-muted">{detail}</p>}
         </div>
         {(opening || here.status === "starting") && <LoadingLine />}
         <div className="flex gap-2">
@@ -156,22 +155,18 @@ function AccountHero() {
     );
   }
 
-  const elapsed = playback.isPlaying ? Math.max(0, now - fetchedAt) : 0;
-  const positionMs = Math.min(playback.progressMs + elapsed, playback.durationMs);
+  const elapsed = playing ? Math.max(0, now - (intent?.at ?? fetchedAt)) : 0;
+  const positionMs = Math.min((intent?.progressMs ?? playback.progressMs) + elapsed, playback.durationMs);
   const volume = playback.device?.volumePercent ?? null;
 
   return (
-    <div className="glass relative isolate flex flex-col gap-3.5 overflow-hidden rounded-[26px] p-4">
-      {/* The artwork's colours, blurred into the card. */}
-      {playback.artwork && (
-        <img src={playback.artwork} alt="" aria-hidden className="pointer-events-none absolute inset-0 -z-10 h-full w-full scale-150 object-cover opacity-30 blur-3xl saturate-150" />
-      )}
-      <div className="flex items-center gap-4 @[720px]:flex-col @[720px]:items-stretch">
+    <div className="music-panel music-playing flex flex-col gap-2.5 p-3 @[720px]:gap-3.5 @[720px]:p-4">
+      <div className="flex items-center gap-3 @[720px]:flex-col @[720px]:items-stretch">
         <Artwork
           src={playback.artwork}
           alt={playback.title}
           rounded="rounded-[16px]"
-          className="aspect-square w-19 shrink-0 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] @[720px]:w-full"
+          className="aspect-square w-12 shrink-0 @[720px]:w-full"
         />
         <div className="min-w-0 flex-1">
           <p className="display truncate text-[17px] leading-tight font-semibold tracking-[-0.01em]" key={playback.title}>
@@ -207,12 +202,12 @@ function AccountHero() {
         />
         <IconButton icon={SkipBack} label="Previous" size={17} className="h-9 w-9" disabled={!playback.canPrevious} onClick={() => void account.control({ action: "previous" })} />
         <IconButton
-          icon={playback.isPlaying ? Pause : Play}
-          label={playback.isPlaying ? "Pause" : "Play"}
+          icon={playing ? Pause : Play}
+          label={playing ? "Pause" : "Play"}
           tone="solid"
           filled
           size={17}
-          className="mx-1 h-11 w-11 shadow-[0_8px_24px_-6px_rgba(255,255,255,0.35)]"
+          className="music-play mx-1 h-10 w-10"
           disabled={!playback.canToggle}
           onClick={account.togglePlay}
         />
@@ -234,9 +229,7 @@ function AccountHero() {
           <Slider label="Volume" className="flex-1" value={volume} max={100} onCommit={account.setVolume} />
           <Volume2 size={13} className="shrink-0 text-faint" />
         </div>
-      ) : (
-        <p className="text-center text-[11px] text-faint">Volume isn't controllable on this device</p>
-      )}
+      ) : null}
       {showDevices && (
         <div className="w-full">
           <Devices onPicked={() => setShowDevices(false)} />
@@ -250,7 +243,6 @@ function AccountMode() {
   const status = useAccount((s) => s.status);
   const error = useAccount((s) => s.error);
   const here = useAccount((s) => s.here);
-  const browsingAlbum = useAccount((s) => !!s.album);
 
   const errorNotice = error && (
     <Notice
@@ -328,11 +320,11 @@ function AccountMode() {
           {here.problem.message}
         </Notice>
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto @[720px]:flex-row @[720px]:overflow-hidden">
-        <div className={`shrink-0 @[720px]:order-none @[720px]:w-[320px] @[720px]:overflow-y-auto ${browsingAlbum ? "order-2" : ""}`}>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 @[720px]:flex-row @[720px]:gap-5">
+        <div className="order-2 max-h-[45%] shrink-0 overflow-y-auto @[720px]:order-none @[720px]:max-h-none @[720px]:w-[280px]">
           <AccountHero />
         </div>
-        <div className={`flex min-w-0 flex-1 flex-col ${browsingAlbum ? "min-h-[350px]" : "min-h-[260px]"} @[720px]:min-h-0`}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <MusicLibrary />
         </div>
       </div>
@@ -401,7 +393,7 @@ export default function MusicView() {
   const mode = useApp((s) => s.prefs.spotifyMode);
   const updatePrefs = useApp((s) => s.updatePrefs);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3.5 @container">
+    <div className="music-view flex min-h-0 flex-1 flex-col gap-3.5 @container">
       <div className="flex items-center justify-between gap-3">
         <p className="display text-[20px] font-semibold tracking-[-0.02em]">Music</p>
         <Segmented<SpotifyMode>

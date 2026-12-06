@@ -288,11 +288,12 @@ export default function AfterglowApp() {
   return (
     <div
       ref={root}
-      className={`fixed inset-0 overflow-hidden text-fg select-none ${showControls ? "" : "cursor-none"}`}
+      className={`afterglow-stage fixed inset-0 overflow-hidden text-fg select-none ${showControls ? "" : "cursor-none"}`}
+      data-lyrics={showLyrics}
       onMouseMove={onMove}
       onClick={wake}
       onFocusCapture={wake}
-      style={{ "--beat": 1 } as CSSProperties}
+      style={{ "--beat": 1, "--afterglow-color": `${r} ${g} ${b}` } as CSSProperties}
     >
       {/* The dimming layer: the desktop fades out behind it rather than cutting to black. */}
       <div className="absolute inset-0 bg-[#050507] transition-opacity duration-900 ease-out" style={{ opacity: on ? (a?.dim ?? 0.9) : 0 }} />
@@ -300,11 +301,10 @@ export default function AfterglowApp() {
       <canvas ref={canvasGl} className="absolute inset-0 h-full w-full transition-opacity duration-700" style={{ opacity: 0 }} />
 
       <div
-        className="absolute inset-0 flex flex-col items-center justify-center gap-8 transition-all duration-1100"
+        className="afterglow-player absolute inset-0 flex flex-col items-center justify-center gap-5 transition-all duration-1100"
         style={{
           opacity: on ? 1 : 0,
-          // With lyrics, the artwork and controls move into the left half.
-          transform: `translateX(${showLyrics ? "-22vw" : "0"}) ${on ? "scale(1)" : "scale(0.94)"}`,
+          transform: `translate(var(--afterglow-art-x, 0), var(--afterglow-art-y, 0)) ${on ? "scale(1)" : "scale(0.94)"}`,
           filter: on ? "none" : "blur(12px)",
           transitionTimingFunction: "cubic-bezier(.2,.8,.2,1)",
           transitionDelay: on ? "250ms" : "0ms",
@@ -320,7 +320,7 @@ export default function AfterglowApp() {
               src={np?.artwork ?? null}
               alt={np?.title}
               rounded="rounded-[22px]"
-              className="h-[min(40vh,40vw)] w-[min(40vh,40vw)]"
+              className="afterglow-art"
             />
             <div
               className="pointer-events-none absolute inset-0 -z-10 rounded-[22px]"
@@ -329,15 +329,15 @@ export default function AfterglowApp() {
           </div>
         </div>
 
-        <div className="flex w-[min(560px,80vw)] flex-col items-center gap-5 text-center">
-          <div className="min-w-0" key={np?.title}>
+        <div className="afterglow-transport flex flex-col items-center gap-3 text-center">
+          <div className="w-full min-w-0" key={np?.title}>
             <p className="display enter truncate text-[clamp(22px,2.6vw,34px)] font-semibold">{np?.title ?? "Nothing is playing"}</p>
             <p className="enter mt-1 truncate text-[clamp(13px,1.2vw,16px)] text-white/60">
               {np ? np.subtitle : "Start something in Music or Video. AFTERGLOW follows whatever plays."}
             </p>
           </div>
 
-          <div className={`flex w-full flex-col items-center gap-4 transition-opacity duration-500 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+          <div className={`flex w-full flex-col items-center gap-2.5 transition-opacity duration-500 ${showControls ? "opacity-100" : "pointer-events-none opacity-0"}`}>
             {np && np.duration > 0 && (
               <div className="flex w-full items-center gap-3 text-[11px] text-white/50 tabular-nums">
                 <span className="w-10 text-right">{formatTime(position)}</span>
@@ -371,7 +371,7 @@ export default function AfterglowApp() {
 
       {/* Lyrics, in the right half. */}
       <div
-        className="absolute top-[16vh] left-[50vw] h-[68vh] w-[42vw] transition-[opacity,transform] duration-1000 ease-out-soft"
+        className="afterglow-lyrics-panel absolute transition-[opacity,transform] duration-700 ease-out-soft"
         style={{ opacity: showLyrics && on ? 1 : 0, transform: showLyrics ? "translateX(0)" : "translateX(4vw)" }}
         aria-hidden={!showLyrics}
       >

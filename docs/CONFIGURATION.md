@@ -20,9 +20,9 @@ organization, so each person uses their own free developer app. It takes a few m
 Accounts other than the owner's must be added under **User Management** in the dashboard. Up
 to 5 accounts can use an app in development mode.
 
-Permissions requested: `user-read-playback-state`, `user-modify-playback-state`,
-`playlist-read-private` and `playlist-read-collaborative`, plus `streaming`, `user-read-email`
-and `user-read-private`, which Spotify requires before an app can play music itself.
+SIDEPLAY requests `user-read-playback-state` and `user-modify-playback-state` for playback controls,
+`user-library-read` for saved albums and liked songs, and `streaming`, `user-read-email`,
+and `user-read-private` for Spotify playback inside the app.
 
 The login is stored in Windows Credential Manager under the Client ID it belongs to, so entering
 a different Client ID never affects an existing login. **Disconnect** deletes it. To revoke

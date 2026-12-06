@@ -5,7 +5,7 @@
 use crate::error::{AppError, AppResult};
 use crate::persistence::{merge_prefs, Layout, Preferences, SettingsStore};
 use crate::services::media_url::{self, ParsedMedia};
-use crate::services::spotify::api::{Control, Device, Item, Playback, SearchKind, Track, TrackPage};
+use crate::services::spotify::api::{Control, Device, Item, Page, Playback, SearchKind, Track};
 use crate::services::spotify::{valid_client_id, SpotifyService, SpotifyStatus};
 use crate::shortcuts::{ShortcutManager, ShortcutStatus};
 use crate::afterglow;
@@ -319,13 +319,13 @@ pub async fn spotify_album_tracks(uri: String, spotify: State<'_, SpotifyService
 }
 
 #[tauri::command]
-pub async fn spotify_liked_tracks(offset: u32, spotify: State<'_, SpotifyService>) -> AppResult<TrackPage> {
+pub async fn spotify_liked_tracks(offset: u32, spotify: State<'_, SpotifyService>) -> AppResult<Page<Track>> {
     spotify.liked_tracks(offset).await
 }
 
 #[tauri::command]
-pub async fn spotify_playlists(spotify: State<'_, SpotifyService>) -> AppResult<Vec<Item>> {
-    spotify.playlists().await
+pub async fn spotify_saved_albums(offset: u32, spotify: State<'_, SpotifyService>) -> AppResult<Page<Item>> {
+    spotify.saved_albums(offset).await
 }
 
 #[tauri::command]

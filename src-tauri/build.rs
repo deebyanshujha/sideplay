@@ -36,7 +36,7 @@ const COMMANDS: &[&str] = &[
     "spotify_search",
     "spotify_album_tracks",
     "spotify_liked_tracks",
-    "spotify_playlists",
+    "spotify_saved_albums",
     "spotify_open_app",
     "spotify_device_start",
     "spotify_device_command",

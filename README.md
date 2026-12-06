@@ -9,7 +9,7 @@ Built with Tauri 2, Rust, React and TypeScript on the system's WebView2.
 
 ## Install
 
-Run `SIDEPLAY_0.2.2_x64-setup.exe`. It installs for the current user, without administrator
+Run `SIDEPLAY_0.2.3_x64-setup.exe`. It installs for the current user, without administrator
 rights. WebView2 ships with Windows 11 and is downloaded on older systems. The installer isn't
 code-signed yet, so SmartScreen may warn the first time.
 
@@ -34,10 +34,10 @@ playing. Only closing the player ends it.
 - **My Spotify** plays your whole Spotify library inside SIDEPLAY, with no Spotify app or
   browser needed: SIDEPLAY shows up in Spotify as a device of its own. It has controls,
   shuffle, repeat, volume, and a device picker to move playback to your phone or a speaker.
-  Search defaults to Albums, with filters for Songs and Playlists. Play album opens the track
-  list, and picking a track starts playback there in the album's sequence. Your Spotify
-  playlists and Liked Songs have their own tabs. If Spotify asks for library access, reconnect
-  from Liked Songs. Account mode needs a Spotify app of your own, and the
+  Albums opens your saved albums, and Songs opens your liked songs. Searching uses those
+  two categories to filter Spotify results. Play album opens the track list, and picking a
+  track starts playback there in the album's sequence. If Spotify asks for library access,
+  reconnect from either section. Account mode needs a Spotify app of your own, and the
   account needs Premium. See [Configuration](docs/CONFIGURATION.md).
 - **Embedded player** plays any Spotify link inside SIDEPLAY, with no setup. Signed out, it
   plays previews.
@@ -56,8 +56,8 @@ artwork, or uses one you pick. Press 1 to 4 to change style, Space to play or pa
 leave. The left and right arrows seek by five seconds. Hold Shift to skip tracks.
 
 **Lyrics** appear beside the artwork, in time with the song, when it has synced lyrics. The line
-being sung is sharp and lit by a sweep of light that moves with it, the lines around it fall
-out of focus with distance, and the current line breathes with the bass. Breaks show three
+being sung has a left marker and a colour sweep. Nearby lines stay readable while fading
+with distance. Breaks show three
 dots that fill up until the singing starts again. Lyrics come from four free sources, so
 most Indian songs have them too. L shows or hides them; double-click the line you're hearing,
 or use **[** and **]**, to re-time them. Turn them off under Settings → AFTERGLOW.

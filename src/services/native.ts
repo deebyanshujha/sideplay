@@ -25,11 +25,11 @@ import type {
   DeviceEvent,
   SpotifyDevice,
   SpotifyItem,
+  SpotifyPage,
   SpotifyPlayback,
   SpotifySearchKind,
   SpotifyStatus,
   SpotifyTrack,
-  SpotifyTrackPage,
   VideoItem,
   WindowState,
 } from "../types";
@@ -88,8 +88,8 @@ export const native = {
   spotifyDeviceCommand: (command: MediaCommand) => invoke<void>("spotify_device_command", { command }),
   spotifySearch: (query: string, kind: SpotifySearchKind) => invoke<SpotifyItem[]>("spotify_search", { query, kind }),
   spotifyAlbumTracks: (uri: string) => invoke<SpotifyTrack[]>("spotify_album_tracks", { uri }),
-  spotifyLikedTracks: (offset: number) => invoke<SpotifyTrackPage>("spotify_liked_tracks", { offset }),
-  spotifyPlaylists: () => invoke<SpotifyItem[]>("spotify_playlists"),
+  spotifyLikedTracks: (offset: number) => invoke<SpotifyPage<SpotifyTrack>>("spotify_liked_tracks", { offset }),
+  spotifySavedAlbums: (offset: number) => invoke<SpotifyPage<SpotifyItem>>("spotify_saved_albums", { offset }),
   /** Opens the desktop app, or the web player in the browser when it isn't installed. */
   spotifyOpenApp: () => invoke<"app" | "web">("spotify_open_app"),
 

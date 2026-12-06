@@ -275,6 +275,17 @@
   const device = () => {
     let waiting = [];
     let player = null;
+    let transport = Promise.resolve();
+
+    function applyPlaying(playing) {
+      transport = transport
+        .then(() => playing ? player.resume() : player.pause())
+        .then(() => player.getCurrentState())
+        .then((state) => {
+          if (state && state.paused === !playing) changed(state);
+        })
+        .catch(() => report({ type: "deviceProblem", problem: "playback" }));
+    }
     // This page is a single pixel in the window's corner; it must not show.
     document.documentElement.style.background = document.body.style.background = "transparent";
 
@@ -336,10 +347,10 @@
       if (!player) return;
       switch (command.type) {
         case "play":
-          player.resume();
+          applyPlaying(true);
           break;
         case "pause":
-          player.pause();
+          applyPlaying(false);
           break;
         case "toggle":
           player.togglePlay();

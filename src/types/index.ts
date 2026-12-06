@@ -229,7 +229,7 @@ export interface SpotifyItem {
   artwork: string | null;
 }
 
-export type SpotifySearchKind = "album" | "track" | "playlist";
+export type SpotifySearchKind = "album" | "track";
 
 export interface SpotifyTrack extends SpotifyItem {
   durationMs: number;
@@ -239,8 +239,8 @@ export interface SpotifyTrack extends SpotifyItem {
   position: number;
 }
 
-export interface SpotifyTrackPage {
-  items: SpotifyTrack[];
+export interface SpotifyPage<T> {
+  items: T[];
   nextOffset: number | null;
 }
 

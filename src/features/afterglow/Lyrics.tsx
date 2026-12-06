@@ -1,12 +1,10 @@
-// AFTERGLOW's lyrics: a "focus pull". The line being sung is sharp and lit; lines
-// further from now sit smaller, dimmer and out of focus, the way a lens renders depth.
-// A light sweep crosses the current line as it plays, and it swells with the real
-// bass from the audio analysis.
+// The sung line stays legible at the same size as adjacent lines, with a left marker
+// and a colour sweep driven by playback time.
 //
 // Timing: lines come with timestamps, chosen to match this recording's length.
 // Clicking a line plays the song from that line. Double-clicking says "this one, now",
 // for videos whose timing differs.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { asAppError, native } from "../../services/native";
 import { livePosition, type NowPlaying } from "../../store/nowPlaying";
 import type { LyricLine, Lyrics } from "../../types";
@@ -89,24 +87,7 @@ function lineAt(lines: LyricLine[], time: number): number {
   return found;
 }
 
-/** How a line looks at a distance from now: sharp at 0, receding either way. */
-function depth(distance: number, reducedMotion: boolean): CSSProperties {
-  const ahead = [
-    { opacity: 1, scale: 1, blur: 0 },
-    { opacity: 0.46, scale: 0.86, blur: 1.2 },
-    { opacity: 0.22, scale: 0.78, blur: 2.6 },
-    { opacity: 0.08, scale: 0.72, blur: 4 },
-  ];
-  const behind = [ahead[0], { opacity: 0.28, scale: 0.82, blur: 1.8 }, { opacity: 0.08, scale: 0.74, blur: 3.4 }];
-  const step = distance >= 0 ? ahead[distance] : behind[-distance];
-  if (!step) return { opacity: 0, visibility: "hidden" };
-  return {
-    opacity: step.opacity,
-    transform: `scale(${reducedMotion ? 1 : step.scale})`,
-    // The current line's own filter is its glow, set by class.
-    filter: distance === 0 ? undefined : reducedMotion ? "none" : `blur(${step.blur}px)`,
-  };
-}
+const lyricOpacity = [0, 0.19, 0.4, 1, 0.57, 0.32, 0.18];
 
 export function LyricsView({
   lyrics,
@@ -182,24 +163,30 @@ export function LyricsView({
   }, [lines, delay]);
 
   // Keep the current line at the optical centre of the column.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = column.current;
     const box = viewport.current;
     if (!el || !box) return;
-    const target = el.querySelector<HTMLElement>('[aria-current="true"]');
-    const centre = box.clientHeight * 0.42;
-    const y = target ? centre - (target.offsetTop + target.offsetHeight / 2) : centre;
-    el.style.transform = `translateY(${y}px)`;
-  }, [index]);
+    const centreLine = () => {
+      const target = el.querySelector<HTMLElement>('[aria-current="true"]');
+      const centre = box.clientHeight * 0.44;
+      const y = target ? centre - (target.offsetTop + target.offsetHeight / 2) : centre;
+      el.style.transform = `translateY(${y}px)`;
+    };
+    centreLine();
+    const observer = new ResizeObserver(centreLine);
+    observer.observe(box);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [index, lines]);
 
   const [r, g, b] = colour;
   const inBreak = index < 0 ? (lines[0]?.time ?? 0) > 3 : !lines[index]?.text;
   const style = useMemo(
     () =>
       ({
-        "--lit": `rgb(${Math.min(255, r + 90)} ${Math.min(255, g + 90)} ${Math.min(255, b + 90)})`,
-        "--glow": `rgba(${r},${g},${b},0.65)`,
-        transitionDuration: reducedMotion ? "0ms" : "700ms",
+        "--lit": `color-mix(in srgb, rgb(${r} ${g} ${b}) 35%, white)`,
+        transitionDuration: reducedMotion ? "0ms" : "520ms",
       }) as CSSProperties,
     [r, g, b, reducedMotion],
   );
@@ -214,9 +201,9 @@ export function LyricsView({
       className="relative h-full w-full overflow-hidden"
       style={{ maskImage: "linear-gradient(to bottom, transparent 0%, #000 22%, #000 70%, transparent 100%)" }}
     >
-      <div ref={column} className="lyrics-column absolute inset-x-0 top-0 flex flex-col gap-[0.5em] transition-transform ease-out-soft" style={style}>
+      <div ref={column} className="lyrics-column absolute inset-x-0 top-0 flex flex-col transition-transform ease-out-soft" style={style}>
         {index < 0 && inBreak && (
-          <div aria-current="true">
+          <div aria-current="true" className="afterglow-lyric">
             <BreakDots />
           </div>
         )}
@@ -225,7 +212,7 @@ export function LyricsView({
           const isNow = distance === 0;
           if (isNow && !line.text) {
             return (
-              <div key={i} aria-current="true">
+              <div key={i} aria-current="true" className="afterglow-lyric">
                 <BreakDots />
               </div>
             );
@@ -244,12 +231,10 @@ export function LyricsView({
               onClick={() => seekTo(line)}
               // Re-timing takes a double-click, so a stray click can't re-time anything.
               onDoubleClick={() => pick(line)}
-              className={`lyric display origin-left cursor-pointer text-[clamp(26px,2.7vw,46px)] leading-[1.18] font-bold tracking-[-0.015em] transition-[opacity,transform,filter] ease-out-soft hover:opacity-90 ${
-                isNow ? (reducedFlashing ? "lyric-now lyric-breathe" : "lyric-now lyric-glow lyric-breathe") : "text-white"
-              }`}
-              style={{ ...depth(distance, reducedMotion), transitionDuration: reducedMotion ? "0ms" : "700ms" }}
+              className="afterglow-lyric display cursor-pointer"
+              style={{ "--line-opacity": lyricOpacity[distance + 3] ?? 0, transitionDuration: reducedMotion ? "0ms" : "300ms" } as CSSProperties}
             >
-              {line.text || " "}
+              <span className={isNow && !reducedFlashing ? "afterglow-lyric-sweep" : undefined}>{line.text || " "}</span>
             </p>
           );
         })}
@@ -288,10 +273,10 @@ export function PlainLyricsView({ lyrics, np }: { lyrics: Lyrics; np: NowPlaying
       className="relative h-full w-full overflow-hidden"
       style={{ maskImage: "linear-gradient(to bottom, transparent 0%, #000 25%, #000 75%, transparent 100%)" }}
     >
-      <div ref={column} className="absolute inset-x-0 top-0 flex flex-col gap-2.5 will-change-transform">
+      <div ref={column} className="absolute inset-x-0 top-0 flex flex-col gap-1 will-change-transform">
         {lyrics.plain.map((line, i) =>
           line ? (
-            <p key={i} className="display text-[clamp(18px,1.7vw,28px)] leading-snug font-semibold text-white/72">
+            <p key={i} className="afterglow-lyric afterglow-lyric-plain display">
               {line}
             </p>
           ) : (

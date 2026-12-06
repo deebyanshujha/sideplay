@@ -1,15 +1,14 @@
-import { ArrowLeft, ExternalLink, Heart, ListMusic, Play, Search, SkipBack, SkipForward, X } from "lucide-react";
+import { ArrowLeft, Disc3, ExternalLink, Heart, Music2, Play, Search, SkipBack, SkipForward, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { Artwork } from "../../design/Artwork";
 import { Button, Eq, formatTime, IconButton, LoadingLine, Notice, QueryField, Segmented } from "../../design/ui";
 import { native } from "../../services/native";
 import type { SpotifyItem, SpotifySearchKind, SpotifyTrack } from "../../types";
-import { account, useAccount } from "./store";
+import { account, playbackIsPlaying, useAccount } from "./store";
 
 const searchKinds: { value: SpotifySearchKind; label: string }[] = [
   { value: "album", label: "Albums" },
   { value: "track", label: "Songs" },
-  { value: "playlist", label: "Playlists" },
 ];
 
 const ItemRow = memo(function ItemRow({ item }: { item: SpotifyItem }) {
@@ -23,32 +22,31 @@ const ItemRow = memo(function ItemRow({ item }: { item: SpotifyItem }) {
         if (album) void account.loadAlbum(item);
         if (!album || !active) void account.playUri(item.uri);
       }}
-      className="group flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-white/6"
+      className={album ? "music-album group" : "music-song group"}
     >
-      <span className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-raised">
-        {item.artwork ? <img src={item.artwork} alt="" loading="lazy" className="h-full w-full object-contain" /> : <ListMusic size={15} className="text-faint" />}
+      <span className={album ? "music-album-cover" : "music-song-cover"}>
+        {item.artwork ? <img src={item.artwork} alt="" loading="lazy" className="h-full w-full object-contain" /> : album ? <Disc3 size={28} className="text-muted" /> : <Music2 size={15} className="text-muted" />}
+        {album && <span className="music-album-play"><Play size={14} fill="currentColor" /></span>}
       </span>
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-[13px] font-medium ${active ? "text-ice" : ""}`}>{item.name}</span>
         <span className="mt-0.5 block truncate text-[11.5px] text-muted">{item.subtitle}</span>
       </span>
-      <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted group-hover:text-fg">
-        <Play size={12} fill="currentColor" /> {album && "Play album"}
-      </span>
+      {!album && <Play size={13} className="shrink-0 text-muted group-hover:text-fg" fill="currentColor" />}
     </button>
   );
 });
 
 const TrackRow = memo(function TrackRow({ track, albumUri }: { track: SpotifyTrack; albumUri?: string }) {
   const active = useAccount((s) => s.playback?.uri === track.uri && (!albumUri || s.playback.contextUri === albumUri));
-  const playing = useAccount((s) => active && !!s.playback?.isPlaying);
+  const playing = useAccount((s) => active && playbackIsPlaying(s));
   return (
     <button
       type="button"
       disabled={!track.playable}
       aria-current={active ? "true" : undefined}
       onClick={() => void (albumUri ? account.playUri(albumUri, track.position) : account.playUri(track.uri))}
-      className={`group flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/6 disabled:opacity-45 ${active ? "bg-white/8 text-ice" : ""}`}
+      className={`music-song group disabled:opacity-45 ${active ? "bg-white/8 text-ice" : ""}`}
     >
       {albumUri ? (
         <span className="relative grid w-6 shrink-0 place-items-center text-xs tabular-nums">
@@ -79,11 +77,11 @@ function AlbumView() {
   const { item, tracks, loading, error } = album;
   const multipleDiscs = tracks.some((track) => track.discNumber > 1);
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label={item.name}>
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-1" aria-label={item.name}>
       <Button ref={back} variant="ghost" className="self-start px-1" onClick={account.closeAlbum}>
-        <ArrowLeft size={14} /> Back to results
+        <ArrowLeft size={14} /> Back to albums
       </Button>
-      <div className="glass flex shrink-0 items-center gap-3 rounded-2xl p-3">
+      <div className="music-panel flex shrink-0 items-center gap-3 p-3">
         <Artwork src={item.artwork} rounded="rounded-xl" className="h-16 w-16 shrink-0" />
         <div className="min-w-0 flex-1">
           <h2 className="display truncate text-[17px] font-semibold" title={item.name}>{item.name}</h2>
@@ -101,7 +99,7 @@ function AlbumView() {
       {loading && <LoadingLine />}
       {error && <Notice action={<Button onClick={() => void account.loadAlbum(item)}>Retry</Button>}>{error.message}</Notice>}
       {!loading && !error && tracks.length === 0 && <p className="px-2 text-xs text-muted">No tracks available.</p>}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div>
         {tracks.map((track, index) => (
           <div key={track.position}>
             {multipleDiscs && track.discNumber !== tracks[index - 1]?.discNumber &&
@@ -114,19 +112,29 @@ function AlbumView() {
   );
 }
 
-function PlaylistView() {
-  const playlists = useAccount((s) => s.playlists);
-  const loading = useAccount((s) => s.playlistsLoading);
-  const error = useAccount((s) => s.playlistsError);
+function LibraryError({ error, onRetry }: { error: { code: string; message: string }; onRetry: () => void }) {
+  const reconnect = ["spotify_missing_scope", "spotify_forbidden", "spotify_unauthorized"].includes(error.code);
+  return (
+    <Notice action={<Button onClick={reconnect ? () => void account.connect() : onRetry}>{reconnect ? "Reconnect" : "Retry"}</Button>}>
+      {error.message}
+    </Notice>
+  );
+}
+
+function SavedAlbumsView() {
+  const { items, loading, error, nextOffset } = useAccount((s) => s.savedAlbums);
   useEffect(() => {
-    if (!playlists && !error) void account.loadLibrary();
-  }, [playlists, error]);
+    if (nextOffset === 0 && !error) void account.loadSavedAlbums();
+  }, [nextOffset, error]);
   return (
     <>
+      <div className="music-album-grid">{items.map((item) => <ItemRow key={item.uri} item={item} />)}</div>
       {loading && <LoadingLine />}
-      {error && <Notice action={<Button onClick={() => void account.loadLibrary()}>Retry</Button>}>{error.message}</Notice>}
-      {playlists?.map((item) => <ItemRow key={item.uri} item={item} />)}
-      {playlists?.length === 0 && <p className="px-2 text-xs text-muted">No playlists yet.</p>}
+      {error && <LibraryError error={error} onRetry={() => void account.loadSavedAlbums()} />}
+      {nextOffset === null && items.length === 0 && <p className="music-empty">Albums you save on Spotify appear here.</p>}
+      {!loading && !error && nextOffset !== null && nextOffset > 0 && (
+        <Button className="my-2" onClick={() => void account.loadSavedAlbums()}>Load more</Button>
+      )}
     </>
   );
 }
@@ -136,17 +144,12 @@ function LikedView() {
   useEffect(() => {
     if (liked.nextOffset === 0 && !liked.error) void account.loadLiked();
   }, [liked.nextOffset, liked.error]);
-  const reconnect = liked.error && ["spotify_missing_scope", "spotify_forbidden", "spotify_unauthorized"].includes(liked.error.code);
   return (
     <>
       {liked.tracks.map((track) => <TrackRow key={track.position} track={track} />)}
       {liked.loading && <LoadingLine />}
-      {liked.error && (
-        <Notice action={<Button onClick={() => void (reconnect ? account.connect() : account.loadLiked())}>{reconnect ? "Reconnect" : "Retry"}</Button>}>
-          {liked.error.message}
-        </Notice>
-      )}
-      {liked.nextOffset === null && liked.tracks.length === 0 && <p className="px-2 text-xs text-muted">Songs you like on Spotify will appear here.</p>}
+      {liked.error && <LibraryError error={liked.error} onRetry={() => void account.loadLiked()} />}
+      {liked.nextOffset === null && liked.tracks.length === 0 && <p className="music-empty">Songs you like on Spotify appear here.</p>}
       {!liked.loading && !liked.error && liked.nextOffset !== null && liked.nextOffset > 0 && (
         <Button className="my-2" onClick={() => void account.loadLiked()}>Load more</Button>
       )}
@@ -155,7 +158,6 @@ function LikedView() {
 }
 
 export default function MusicLibrary() {
-  const view = useAccount((s) => s.libraryView);
   const album = useAccount((s) => s.album);
   const query = useAccount((s) => s.query);
   const kind = useAccount((s) => s.searchKind);
@@ -172,54 +174,46 @@ export default function MusicLibrary() {
   if (album) return <AlbumView />;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
-      <Segmented
-        label="Music library"
-        value={view}
-        options={[
-          { value: "search", label: "Search" },
-          { value: "playlists", label: "Your playlists" },
-          { value: "liked", label: "Liked songs" },
-        ]}
-        onChange={(libraryView) => {
+    <section aria-label="Music library" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+      <QueryField
+        icon={Search}
+        placeholder="Search albums and songs"
+        initial={query}
+        onSubmit={(value) => {
           if (list.current) list.current.scrollTop = 0;
-          useAccount.setState({ libraryView });
+          void account.search(value);
+        }}
+        trailing={
+          <>
+            {query && <IconButton icon={X} label="Clear search" onClick={() => void account.search("")} />}
+            <Button type="submit" variant="primary">Search</Button>
+          </>
+        }
+      />
+      <Segmented
+        label={query ? "Search results" : "Library category"}
+        value={kind}
+        options={searchKinds}
+        onChange={(next) => {
+          if (next === kind) return;
+          if (list.current) list.current.scrollTop = 0;
+          void account.search(query, next);
         }}
       />
-      {view === "search" && (
-        <>
-          <QueryField
-            icon={Search}
-            placeholder={`Search ${searchKinds.find((option) => option.value === kind)?.label.toLowerCase()}`}
-            initial={query}
-            onSubmit={(value) => {
-              if (list.current) list.current.scrollTop = 0;
-              void account.search(value);
-            }}
-            trailing={
-              <>
-                {query && <IconButton icon={X} label="Clear search" onClick={() => void account.search("")} />}
-                <Button type="submit">Search</Button>
-              </>
-            }
-          />
-          <Segmented label="Search type" value={kind} size="xs" options={searchKinds} onChange={(next) => {
-            if (next === kind) return;
-            if (list.current) list.current.scrollTop = 0;
-            void account.search(query, next);
-          }} />
-          {searching && <LoadingLine />}
-          {error && <Notice action={<Button onClick={() => void account.search(query)}>Retry</Button>}>{error.message}</Notice>}
-        </>
-      )}
-      <div ref={list} onScroll={(event) => { savedScroll.current = event.currentTarget.scrollTop; }} className="min-h-0 flex-1 overflow-y-auto">
-        {view === "playlists" && <PlaylistView />}
-        {view === "liked" && <LikedView />}
-        {view === "search" && results.map((item) => <ItemRow key={item.uri} item={item} />)}
-        {view === "search" && query && !searching && !error && results.length === 0 && (
-          <p className="px-2 text-xs text-muted">No results for “{query}”.</p>
+      <div ref={list} onScroll={(event) => { savedScroll.current = event.currentTarget.scrollTop; }} className="min-h-0 flex-1 overflow-y-auto p-1">
+        {!query && <h2 className="mb-2.5 text-sm font-semibold">{kind === "album" ? "Saved albums" : "Liked songs"}</h2>}
+        {!query && (kind === "album" ? <SavedAlbumsView /> : <LikedView />)}
+        {searching && <LoadingLine />}
+        {error && <Notice action={<Button onClick={() => void account.search(query)}>Retry</Button>}>{error.message}</Notice>}
+        {query && results.length > 0 && (
+          <div className={kind === "album" ? "music-album-grid" : ""}>
+            {results.map((item) => <ItemRow key={item.uri} item={item} />)}
+          </div>
+        )}
+        {query && !searching && !error && results.length === 0 && (
+          <p className="music-empty">No {kind === "album" ? "albums" : "songs"} found for “{query}”.</p>
         )}
       </div>
-    </div>
+    </section>
   );
 }

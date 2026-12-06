@@ -102,7 +102,7 @@ pub fn run() {
         commands::spotify_search,
         commands::spotify_album_tracks,
         commands::spotify_liked_tracks,
-        commands::spotify_playlists,
+        commands::spotify_saved_albums,
         commands::spotify_open_app,
         commands::spotify_device_start,
         commands::spotify_device_command,
