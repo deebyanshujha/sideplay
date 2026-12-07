@@ -323,6 +323,27 @@ pub async fn spotify_liked_tracks(offset: u32, spotify: State<'_, SpotifyService
     spotify.liked_tracks(offset).await
 }
 
+fn spotify_track_uri(input: &str) -> AppResult<String> {
+    match media_url::parse_spotify(input)? {
+        ParsedMedia::Spotify { entity, uri, .. } if entity == "track" => Ok(uri),
+        _ => Err(AppError::new("invalid_track", "Choose a Spotify song.")),
+    }
+}
+
+#[tauri::command]
+pub async fn spotify_tracks_liked(uris: Vec<String>, spotify: State<'_, SpotifyService>) -> AppResult<Vec<bool>> {
+    if uris.is_empty() || uris.len() > 40 {
+        return Err(AppError::new("invalid_tracks", "Choose between 1 and 40 Spotify songs."));
+    }
+    let uris = uris.iter().map(|uri| spotify_track_uri(uri)).collect::<AppResult<Vec<_>>>()?;
+    spotify.tracks_liked(&uris).await
+}
+
+#[tauri::command]
+pub async fn spotify_set_track_liked(uri: String, liked: bool, spotify: State<'_, SpotifyService>) -> AppResult<()> {
+    spotify.set_track_liked(spotify_track_uri(&uri)?, liked).await
+}
+
 #[tauri::command]
 pub async fn spotify_saved_albums(offset: u32, spotify: State<'_, SpotifyService>) -> AppResult<Page<Item>> {
     spotify.saved_albums(offset).await

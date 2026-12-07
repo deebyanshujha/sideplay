@@ -9,7 +9,7 @@ Built with Tauri 2, Rust, React and TypeScript on the system's WebView2.
 
 ## Install
 
-Run `SIDEPLAY_0.2.4_x64-setup.exe`. It installs for the current user, without administrator
+Run `SIDEPLAY_0.2.5_x64-setup.exe`. It installs for the current user, without administrator
 rights. WebView2 ships with Windows 11 and is downloaded on older systems. The installer isn't
 code-signed yet, so SmartScreen may warn the first time.
 

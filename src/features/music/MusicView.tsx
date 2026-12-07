@@ -11,6 +11,7 @@ import type { SpotifyDevice, SpotifyMode } from "../../types";
 import { account, embedActions, playbackIsPlaying, useAccount, useEmbed } from "./store";
 
 import MusicLibrary from "./MusicLibrary";
+import LikeButton from "./LikeButton";
 
 function DeviceIcon({ kind, size = 13 }: { kind: string; size?: number }) {
   const lowered = kind.toLowerCase();
@@ -117,6 +118,8 @@ function AccountHero() {
   const [showDevices, setShowDevices] = useState(false);
   const now = useTicker(playing);
   useArtworkTint(playback?.artwork);
+  const uri = playback?.uri;
+  useEffect(() => { if (uri) void account.checkLiked([uri]); }, [uri]);
 
   if (!playback) {
     const [heading, detail] = opening
@@ -183,6 +186,7 @@ function AccountHero() {
             <span className="truncate">{playback.device?.name ?? "Choose device"}</span>
           </button>
         </div>
+        <LikeButton uri={playback.uri} title={playback.title} />
       </div>
       <div className="flex w-full items-center gap-2.5 text-[10.5px] text-muted tabular-nums">
         <span className="w-8 text-right">{formatTime(positionMs / 1000)}</span>
@@ -200,7 +204,7 @@ function AccountHero() {
           disabled={!playback.canShuffle}
           onClick={account.toggleShuffle}
         />
-        <IconButton icon={SkipBack} label="Previous" size={17} className="h-9 w-9" disabled={!playback.canPrevious} onClick={() => void account.control({ action: "previous" })} />
+        <IconButton icon={SkipBack} label="Previous" size={17} className="h-9 w-9" disabled={!playback.canPrevious && !playback.canSeek} onClick={account.previous} />
         <IconButton
           icon={playing ? Pause : Play}
           label={playing ? "Pause" : "Play"}
@@ -242,6 +246,7 @@ function AccountHero() {
 function AccountMode() {
   const status = useAccount((s) => s.status);
   const error = useAccount((s) => s.error);
+  const likeError = useAccount((s) => s.likeError);
   const here = useAccount((s) => s.here);
 
   const errorNotice = error && (
@@ -303,6 +308,16 @@ function AccountMode() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {errorNotice}
+      {likeError && (
+        <Notice
+          onDismiss={() => useAccount.setState({ likeError: null })}
+          action={["spotify_missing_scope", "spotify_forbidden", "spotify_unauthorized"].includes(likeError.code) && (
+            <Button variant="ghost" onClick={() => void account.connect()}>Reconnect</Button>
+          )}
+        >
+          {likeError.message}
+        </Notice>
+      )}
       {here.problem && (
         <Notice
           action={

@@ -8,7 +8,7 @@ import { native } from "../../services/native";
 import { useApp } from "../../store/appStore";
 import type { VideoItem } from "../../types";
 import { VideoCard } from "./VideoCard";
-import { isVideoPlaying, useVideo, videoActions } from "./store";
+import { hasNextPlaylistItem, isVideoPlaying, useVideo, videoActions } from "./store";
 
 const looksLikeLink = (text: string) => /youtu\.?be|^[\w-]{11}$|^https?:\/\//i.test(text.trim());
 
@@ -20,7 +20,7 @@ function Stage({ className }: { className: string }) {
 
 function Transport({ size = "md" }: { size?: "md" | "sm" }) {
   const state = useVideo((s) => s.state);
-  const playlist = useVideo((s) => s.playlistLength != null);
+  const playlistHasNext = useVideo(hasNextPlaylistItem);
   const queued = useApp((s) => s.prefs.videoQueue.length);
   const playing = state === "playing" || state === "buffering";
   return (
@@ -35,7 +35,7 @@ function Transport({ size = "md" }: { size?: "md" | "sm" }) {
         className={size === "md" ? "h-9 w-9" : "h-8 w-8"}
         onClick={videoActions.toggle}
       />
-      <IconButton icon={SkipForward} label="Next" disabled={!playlist && queued === 0} onClick={() => void videoActions.next()} />
+      <IconButton icon={SkipForward} label="Next" disabled={!playlistHasNext && queued === 0} onClick={() => void videoActions.next()} />
     </div>
   );
 }
@@ -245,6 +245,7 @@ function Home() {
         icon={Search}
         placeholder={hasKey ? "Search YouTube or paste a link" : "Paste a YouTube link, or search in your browser"}
         initial={search?.query ?? ""}
+        busy={search?.loading}
         onSubmit={(text) => void submit(text)}
       />
       {linkError && <Notice onDismiss={() => setLinkError(null)}>{linkError}</Notice>}
@@ -254,7 +255,6 @@ function Home() {
 
         {search && (
           <Section title={`Results for “${search.query}”`} action={<Button variant="ghost" className="h-6 px-2" onClick={videoActions.clearSearch}>Clear</Button>}>
-            {search.loading && <LoadingLine />}
             {search.error && <Notice>{search.error}</Notice>}
             {!search.loading && !search.error && search.results.length === 0 && <p className="text-xs text-muted">No videos found.</p>}
             <Grid items={search.results} />

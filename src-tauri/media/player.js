@@ -356,10 +356,10 @@
           player.togglePlay();
           break;
         case "next":
-          player.nextTrack();
+          player.nextTrack().catch(() => report({ type: "deviceProblem", problem: "playback" }));
           break;
         case "previous":
-          player.previousTrack();
+          player.previousTrack().catch(() => report({ type: "deviceProblem", problem: "playback" }));
           break;
         case "seek":
           player.seek(Math.round(command.seconds * 1000));

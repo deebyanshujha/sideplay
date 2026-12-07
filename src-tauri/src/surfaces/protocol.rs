@@ -84,6 +84,7 @@ pub enum MediaEvent {
         position_ms: f64,
         duration_ms: f64,
         uri: Option<String>,
+        context_uri: Option<String>,
         title: String,
         artists: String,
         artwork: Option<String>,
@@ -117,7 +118,7 @@ fn clean_text(text: &str) -> String {
 
 /// Only Spotify track and episode URIs, and only artwork from Spotify's image host.
 fn clean_device_state(event: MediaEvent) -> MediaEvent {
-    let MediaEvent::DeviceState { paused, position_ms, duration_ms, uri, title, artists, artwork, can_next, can_previous, shuffle, repeat } = event else {
+    let MediaEvent::DeviceState { paused, position_ms, duration_ms, uri, context_uri, title, artists, artwork, can_next, can_previous, shuffle, repeat } = event else {
         return event;
     };
     let finite = |v: f64| if v.is_finite() { v.clamp(0.0, 24.0 * 3600.0 * 1000.0) } else { 0.0 };
@@ -128,12 +129,18 @@ fn clean_device_state(event: MediaEvent) -> MediaEvent {
             && parts.next().is_some_and(|id| !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric()))
             && parts.next().is_none()
     });
+    let context_uri = context_uri.filter(|uri| {
+        let mut parts = uri.split(':');
+        parts.next() == Some("spotify") && parts.clone().count() >= 2 && uri.len() <= 160
+            && parts.all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+    });
     let artwork = artwork.filter(|a| a.starts_with("https://i.scdn.co/image/") && a.len() < 200 && !a.contains(['"', '\'', ' ', ')']));
     MediaEvent::DeviceState {
         paused,
         position_ms: finite(position_ms),
         duration_ms: finite(duration_ms),
         uri,
+        context_uri,
         title: clean_text(&title),
         artists: clean_text(&artists),
         artwork,
@@ -299,6 +306,8 @@ mod tests {
         assert!(e.is_device_event());
         let e: MediaEvent = serde_json::from_str(r#"{"type":"deviceProblem","problem":"account"}"#).unwrap();
         assert_eq!(e, MediaEvent::DeviceProblem { problem: DeviceProblem::Account });
+        let e: MediaEvent = serde_json::from_str(r#"{"type":"deviceState","paused":false,"positionMs":10,"durationMs":1000,"uri":"spotify:track:abc","contextUri":"spotify:album:abc","title":"Song","artists":"Artist","artwork":null,"canNext":true,"canPrevious":false,"shuffle":false,"repeat":0}"#).unwrap();
+        assert!(matches!(clean_device_state(e), MediaEvent::DeviceState { context_uri: Some(uri), can_next: true, .. } if uri == "spotify:album:abc"));
         assert!(!MediaEvent::PageReady.is_device_event());
         assert!(valid_device_id("0d1841b0976bae2a3a310dd74c0f3df354899bc8"));
         assert!(!valid_device_id("x');alert(1)//"));
@@ -311,6 +320,7 @@ mod tests {
             position_ms: f64::NAN,
             duration_ms: 1000.0,
             uri: Some(uri.into()),
+            context_uri: Some("spotify:album:abc".into()),
             title: title.into(),
             artists: "A".into(),
             artwork: Some(artwork.into()),
@@ -323,12 +333,13 @@ mod tests {
 
     #[test]
     fn device_state_keeps_only_spotify_values() {
-        let MediaEvent::DeviceState { uri, artwork, position_ms, repeat, title, .. } =
+        let MediaEvent::DeviceState { uri, context_uri, artwork, position_ms, repeat, title, .. } =
             clean_device_state(state("spotify:track:7hVpRzuzlOGZVRTNpfHAze", "https://i.scdn.co/image/ab67616d00001e02abc", "Song\u{0}"))
         else {
             panic!()
         };
         assert_eq!(uri.as_deref(), Some("spotify:track:7hVpRzuzlOGZVRTNpfHAze"));
+        assert_eq!(context_uri.as_deref(), Some("spotify:album:abc"));
         assert!(artwork.is_some());
         assert_eq!((position_ms, repeat, title.as_str()), (0.0, 2, "Song"));
         let MediaEvent::DeviceState { uri, artwork, .. } = clean_device_state(state("javascript:alert(1)", "https://evil.example/x.png", "x")) else { panic!() };

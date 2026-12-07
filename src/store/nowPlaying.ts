@@ -5,6 +5,7 @@ export type Source = "spotify" | "spotify-embed" | "youtube";
 /** What a module is playing, in one shape for the mini player, dock and AFTERGLOW. */
 export interface NowPlaying {
   source: Source;
+  trackId?: string | null;
   title: string;
   subtitle: string;
   artwork: string | null;

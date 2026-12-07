@@ -61,6 +61,8 @@ export const useVideo = create<VideoState>(() => ({
 }));
 
 const isPlayingState = (s: PlayerState) => s === "playing" || s === "buffering";
+export const hasNextPlaylistItem = (s: VideoState) =>
+  s.playlistLength != null && s.playlistIndex != null && s.playlistIndex + 1 < s.playlistLength;
 
 function explain(code: number, url: string | null): VideoError {
   switch (code) {
@@ -92,6 +94,7 @@ function publish() {
     s.currentUrl
       ? {
           source: "youtube",
+          trackId: s.current?.id,
           title: s.current?.title || "YouTube",
           subtitle: s.current?.channel ?? "",
           artwork: s.current?.thumbnail ?? null,
@@ -102,8 +105,8 @@ function publish() {
           updatedAt: s.updatedAt || Date.now(),
           volume: s.muted ? 0 : s.volume,
           canToggle: !s.error,
-          canNext: queue().length > 0 || s.playlistLength != null,
-          canPrevious: s.playlistLength != null || s.position > 3,
+          canNext: queue().length > 0 || hasNextPlaylistItem(s),
+          canPrevious: (s.playlistIndex ?? 0) > 0 || s.duration > 0,
           canSeek: s.duration > 0,
         }
       : null,
@@ -120,7 +123,7 @@ function remember(item: VideoItem) {
 }
 
 /** Fills in title, channel and thumbnail from oEmbed when a link gave only an ID. */
-async function describe(item: VideoItem, url: string) {
+async function describe(item: VideoItem, url: string, loadedUrl = url) {
   if (item.title) return;
   try {
     const meta = await native.metadata("youtube", url);
@@ -130,7 +133,8 @@ async function describe(item: VideoItem, url: string) {
       channel: meta.author ?? "",
       thumbnail: item.thumbnail ?? (meta.thumbnail?.startsWith("https://i.ytimg.com/") ? meta.thumbnail : null),
     };
-    if (useVideo.getState().currentUrl !== url) return;
+    const current = useVideo.getState();
+    if (current.currentUrl !== loadedUrl || current.current?.id !== item.id) return;
     useVideo.setState({ current: filled });
     remember(filled);
     publish();
@@ -145,7 +149,11 @@ function onEvent(event: MediaEvent) {
       useVideo.setState({ loading: false });
       break;
     case "playback": {
-      const before = useVideo.getState().state;
+      const { state: before, current, currentUrl } = useVideo.getState();
+      const id = currentUrl && event.playlistLength && event.url ? new URL(event.url).searchParams.get("v") : null;
+      const item: VideoItem | null = id && id !== current?.id ? {
+        id, title: "", channel: "", thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, durationSeconds: null,
+      } : null;
       if (event.state === "playing" && before !== "playing") onSurfacePlaying("youtube");
       useVideo.setState({
         state: event.state,
@@ -154,12 +162,14 @@ function onEvent(event: MediaEvent) {
         updatedAt: Date.now(),
         playlistIndex: event.playlistIndex,
         playlistLength: event.playlistLength,
+        ...(item ? { current: item } : {}),
         ...(event.volume != null ? { volume: event.volume } : {}),
         ...(event.muted != null ? { muted: event.muted } : {}),
         ...(isPlayingState(event.state) ? { error: null, loading: false } : {}),
       });
-      // A finished video hands over to the queue, unless a playlist is running.
-      if (event.state === "ended" && before !== "ended" && useVideo.getState().playlistLength == null) {
+      if (item && currentUrl) void describe(item, urlFor(item.id), currentUrl);
+      // A finished video hands over to the queue once its playlist is exhausted.
+      if (event.state === "ended" && before !== "ended" && !hasNextPlaylistItem(useVideo.getState())) {
         void videoActions.next();
       }
       publish();
@@ -248,7 +258,7 @@ export const videoActions = {
 
   async next() {
     const s = useVideo.getState();
-    if (s.playlistLength != null) return videoActions.command({ type: "next" });
+    if (hasNextPlaylistItem(s)) return videoActions.command({ type: "next" });
     const [upcoming, ...rest] = queue();
     if (!upcoming) return;
     useApp.getState().updatePrefs({ videoQueue: rest });
@@ -257,8 +267,8 @@ export const videoActions = {
 
   previous() {
     const s = useVideo.getState();
-    if (s.playlistLength != null && s.position < 3) return videoActions.command({ type: "previous" });
-    videoActions.command({ type: "seek", seconds: 0 });
+    if ((s.playlistIndex ?? 0) > 0) return videoActions.command({ type: "previous" });
+    videoActions.seek(0);
   },
 
   retry() {

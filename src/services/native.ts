@@ -89,6 +89,8 @@ export const native = {
   spotifySearch: (query: string, kind: SpotifySearchKind) => invoke<SpotifyItem[]>("spotify_search", { query, kind }),
   spotifyAlbumTracks: (uri: string) => invoke<SpotifyTrack[]>("spotify_album_tracks", { uri }),
   spotifyLikedTracks: (offset: number) => invoke<SpotifyPage<SpotifyTrack>>("spotify_liked_tracks", { offset }),
+  spotifyTracksLiked: (uris: string[]) => invoke<boolean[]>("spotify_tracks_liked", { uris }),
+  spotifySetTrackLiked: (uri: string, liked: boolean) => invoke<void>("spotify_set_track_liked", { uri, liked }),
   spotifySavedAlbums: (offset: number) => invoke<SpotifyPage<SpotifyItem>>("spotify_saved_albums", { offset }),
   /** Opens the desktop app, or the web player in the browser when it isn't installed. */
   spotifyOpenApp: () => invoke<"app" | "web">("spotify_open_app"),

@@ -47,6 +47,8 @@
     "allow-spotify-search",
     "allow-spotify-album-tracks",
     "allow-spotify-liked-tracks",
+    "allow-spotify-tracks-liked",
+    "allow-spotify-set-track-liked",
     "allow-spotify-saved-albums",
     "allow-spotify-open-app",
     "allow-spotify-device-start",

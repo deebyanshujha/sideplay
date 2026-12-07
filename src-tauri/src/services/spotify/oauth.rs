@@ -23,7 +23,7 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 /// The minimum for this feature set: read and control playback, list playlists, and
 /// play inside SIDEPLAY, which the Web Playback SDK allows only with `streaming`,
 /// `user-read-email` and `user-read-private`.
-pub const SCOPES: &str = "user-read-playback-state user-modify-playback-state streaming user-read-email user-read-private user-library-read";
+pub const SCOPES: &str = "user-read-playback-state user-modify-playback-state streaming user-read-email user-read-private user-library-read user-library-modify";
 
 #[derive(Debug, Deserialize)]
 pub struct Tokens {

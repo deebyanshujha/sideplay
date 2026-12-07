@@ -743,7 +743,7 @@ test("docking to each edge stays in the work area, clear of the taskbar", async 
   await shot("2-dock-handle");
 });
 
-test("a real click opens the dock; it stays while focused, collapses after", async () => {
+test("a real click opens the dock and moving away promptly collapses it", async () => {
   await invoke("prefs_update", { patch: { dockExpandOnHover: false } });
   await dockedCollapsed();
   const h = await win();
@@ -752,10 +752,7 @@ test("a real click opens the dock; it stays while focused, collapses after", asy
   await sleep(400);
   await shot("2-dock-expanded");
   await win32("move", { X: 200, Y: 300 });
-  await sleep(1800);
-  assert((await win()).w > 100, "collapsed while focused");
-  await win32("blur");
-  await waitFor(async () => (await win()).w < 40, { what: "collapse after focus left", timeout: 8000 });
+  await waitFor(async () => (await win()).w < 40, { what: "collapse after cursor left", timeout: 750 });
 });
 
 test("hover opens the dock without taking focus, and leaving collapses it", async () => {

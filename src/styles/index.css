@@ -19,13 +19,13 @@
 
 :root {
   color-scheme: dark;
-  --bg: #09090d;
-  --surface: #121219;
-  --raised: #191923;
+  --bg: #0c1017;
+  --surface: #151c26;
+  --raised: #1d2632;
   --hair: rgba(255, 255, 255, 0.07);
-  --fg: #f5f3fa;
-  --muted: #9997a7;
-  --faint: #5f5d6e;
+  --fg: #f2f5fa;
+  --muted: #a7b0bf;
+  --faint: #818d9f;
   --violet: #8b6cff;
   --ice: #8fd3ff;
   --danger: #ff7a8a;
@@ -110,9 +110,8 @@ button {
 /* A faint wash of the artwork's colour behind a view. Static, so it costs nothing. */
 .ambient {
   background:
-    radial-gradient(120% 70% at 50% -10%, rgb(var(--tint) / 0.18), transparent 60%),
-    radial-gradient(80% 50% at 100% 0%, rgb(143 211 255 / 0.05), transparent 70%);
-  transition: background 900ms var(--ease-out-soft);
+    radial-gradient(115% 76% at 24% -16%, rgb(var(--tint) / 0.15), transparent 72%),
+    radial-gradient(88% 68% at 104% 100%, rgb(94 180 177 / 0.09), transparent 77%);
 }
 
 /* A pane of glass: light caught along the top edge, a soft rim, and a fill that
@@ -140,11 +139,11 @@ button {
 .music-panel {
   border: 1px solid rgb(255 255 255 / 0.1);
   border-radius: 18px;
-  background: rgb(16 23 26 / 0.94);
+  background: linear-gradient(155deg, rgb(42 63 66 / 0.46), rgb(16 23 29 / 0.88));
 }
 
 .music-playing {
-  background: linear-gradient(135deg, rgb(var(--tint) / 0.19), transparent 66%), #10171a;
+  background: radial-gradient(ellipse at top left, rgb(var(--tint) / 0.23), transparent 72%), #121b22;
 }
 
 .music-play {
@@ -228,6 +227,23 @@ button {
   background: rgb(185 242 219 / 0.08);
 }
 
+.music-song-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline-end: 5px;
+  border-radius: 12px;
+}
+
+.music-song-row .music-song {
+  min-width: 0;
+  flex: 1;
+}
+
+.music-like[aria-pressed="true"] {
+  color: var(--music-accent);
+}
+
 .music-song-cover {
   width: 38px;
   height: 38px;
@@ -259,6 +275,13 @@ button {
   width: var(--afterglow-transport-width, min(560px, 80vw));
 }
 
+.afterglow-controls {
+  padding: 5px 7px;
+  border: 1px solid rgb(255 255 255 / 0.09);
+  border-radius: 999px;
+  background: linear-gradient(rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.025));
+}
+
 .afterglow-lyrics-panel {
   top: 15vh;
   left: 49vw;
@@ -268,41 +291,77 @@ button {
 }
 
 .afterglow-lyrics-panel[data-reactive="true"] {
-  --lyric-motion: var(--pulse, 0);
+  --lyric-motion: calc(var(--pulse, 0) * 0.6);
+}
+
+.afterglow-lyrics-panel[aria-hidden="true"] {
+  pointer-events: none;
 }
 
 .afterglow-lyrics-viewport {
-  mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 84%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 17%, #000 79%, transparent);
+}
+
+.lyrics-column {
+  transition: transform 460ms cubic-bezier(0.22, 0.75, 0.24, 1);
+}
+
+.lyrics-static {
+  mask-image: none;
 }
 
 .afterglow-lyric {
+  position: relative;
   overflow: clip;
-  padding: 0.34em clamp(18px, 2.5vw, 40px);
-  font-size: clamp(19px, 2.5vw, 44px);
-  font-weight: 650;
-  line-height: 1.45;
+  padding: 0.36em clamp(18px, 2.2vw, 36px);
+  font-size: clamp(19px, 2.4vw, 42px);
+  font-weight: 620;
+  line-height: 1.35;
   overflow-wrap: anywhere;
   color: #f4f6f9;
   opacity: var(--line-opacity, 1);
-  transition-property: opacity;
+  transition: opacity 340ms var(--ease-out-soft);
+}
+
+.afterglow-lyric:where(.cursor-pointer):hover {
+  opacity: max(var(--line-opacity), 0.68);
+}
+
+.afterglow-lyric::before {
+  position: absolute;
+  inset: 25% auto 25% 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(transparent, var(--lit), transparent);
+  opacity: 0;
+  transform: scaleY(0.5);
+  transition: opacity 340ms, transform 460ms var(--ease-out-soft);
+  content: "";
+}
+
+.afterglow-lyric[aria-current="true"]::before {
+  opacity: 0.8;
+  transform: scaleY(1);
 }
 
 .afterglow-lyric-text {
   display: block;
   transform-origin: left center;
   text-shadow: 0 1px 3px #05070de6;
+  transform: translateX(-3px);
+  transition: transform 340ms var(--ease-out-soft);
 }
 
 .afterglow-lyric[aria-current="true"] .afterglow-lyric-text {
   color: var(--lit);
-  transform: translateY(calc(-4px * var(--lyric-motion))) scaleX(calc(1 + 0.028 * var(--lyric-motion)));
+  transform: translateY(calc(-2px * var(--lyric-motion))) scale(calc(1 + 0.018 * var(--lyric-motion)));
 }
 
 .afterglow-lyric[aria-current="true"] .afterglow-lyric-ink {
   --sweep-highlight: color-mix(in srgb, var(--lit), white 60%);
-  --sweep-trail: #eaecf4;
+  --sweep-trail: #cbd4e4;
   --halo-radius: 2px;
-  background-image: linear-gradient(100deg, var(--lit), var(--sweep-highlight) var(--sweep, 0%), var(--sweep-trail) calc(var(--sweep, 0%) + 20%));
+  background-image: linear-gradient(100deg, var(--lit), var(--sweep-highlight) var(--sweep, 0%), var(--sweep-trail) calc(var(--sweep, 0%) + 14%));
   background-clip: text;
   color: transparent;
   text-shadow: none;
@@ -333,6 +392,11 @@ button {
 
 .afterglow-lyric-plain .afterglow-lyric-text {
   transform: translateY(calc(-2px * var(--lyric-motion))) scaleX(calc(1 + 0.014 * var(--lyric-motion)));
+}
+
+.afterglow-stage[data-reduced-motion="true"] .afterglow-lyric[aria-current="true"] .afterglow-lyric-ink {
+  background: none;
+  color: var(--lit);
 }
 
 @media (max-aspect-ratio: 5/4) {
@@ -392,6 +456,48 @@ button {
 
 .range:disabled {
   opacity: 0.35;
+}
+
+.query-field input:focus-visible {
+  outline: none;
+}
+
+.query-field:focus-within {
+  box-shadow: inset 0 0 0 1px rgb(167 224 228 / 0.47), 0 0 14px rgb(139 205 218 / 0.10);
+}
+
+.query-field input::selection {
+  background: rgb(119 181 195 / 0.4);
+}
+
+.query-lights {
+  position: absolute;
+  inset: auto 13px 1px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(167 224 228 / 0.1);
+  pointer-events: none;
+}
+
+.query-lights::before,
+.query-lights::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 46%;
+  background: linear-gradient(90deg, transparent, #a0d8ff, #c6f4db, transparent);
+  animation: query-light 1.55s linear infinite;
+  content: "";
+}
+
+.query-lights::after {
+  opacity: 0.55;
+  animation-delay: -775ms;
+}
+
+@keyframes query-light {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(225%); }
 }
 
 /* An indeterminate line instead of skeleton boxes. */
@@ -490,6 +596,12 @@ button {
   transition-duration: 1ms !important;
 }
 
+[data-reduced-motion="true"] .query-lights::before {
+  inset-inline: 0;
+  width: auto;
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -497,5 +609,11 @@ button {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+
+  .query-lights::before {
+    inset-inline: 0;
+    width: auto;
+    animation: none;
   }
 }

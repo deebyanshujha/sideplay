@@ -120,12 +120,14 @@ export function QueryField({
   initial = "",
   onSubmit,
   trailing,
+  busy = false,
 }: {
   placeholder: string;
   icon?: LucideIcon;
   initial?: string;
   onSubmit: (value: string) => void;
   trailing?: ReactNode;
+  busy?: boolean;
 }) {
   const [value, setValue] = useState(initial);
   useEffect(() => setValue(initial), [initial]);
@@ -135,7 +137,10 @@ export function QueryField({
   };
   return (
     <form onSubmit={submit} className="flex min-w-0 items-center gap-2">
-      <TextField icon={icon} value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="flex-1" />
+      <div className="relative min-w-0 flex-1">
+        <TextField icon={icon} value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="query-field" />
+        {busy && <div className="query-lights" role="status" aria-label="Searching" />}
+      </div>
       {trailing}
     </form>
   );

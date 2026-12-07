@@ -33,7 +33,7 @@ const LEAD_SECONDS = 0.25;
 /** One lookup per song. The key changes when the song does, not as it plays. */
 export function useLyrics(np: NowPlaying | null, enabled: boolean): LyricsState {
   const [state, setState] = useState<LyricsState>({ status: "off" });
-  const key = np && np.title ? `${np.source}|${np.title}|${np.subtitle}|${Math.round(np.duration)}` : "";
+  const key = np && np.title ? JSON.stringify([np.source, np.trackId, np.title, np.subtitle, Math.round(np.duration)]) : "";
   useEffect(() => {
     if (!enabled || !np || !key) {
       setState({ status: "off" });
@@ -87,7 +87,7 @@ function lineAt(lines: LyricLine[], time: number): number {
   return found;
 }
 
-const lyricOpacity = [0, 0.19, 0.4, 1, 0.57, 0.32, 0.18];
+const lyricOpacity = [0.14, 0.25, 0.44, 1, 0.62, 0.38, 0.22];
 
 export function LyricsView({
   lyrics,
@@ -110,7 +110,7 @@ export function LyricsView({
   onSeek?: (seconds: number) => void;
 }) {
   const lines = lyrics.lines;
-  const [index, setIndex] = useState(-1);
+  const [index, setIndex] = useState(() => lineAt(lines, livePosition(np) + LEAD_SECONDS - delay));
   const column = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const npRef = useRef(np);
@@ -135,30 +135,36 @@ export function LyricsView({
   useEffect(() => {
     let raf = 0;
     let shown = -2;
+    let lastProgress = -1;
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const time = livePosition(npRef.current) + LEAD_SECONDS - delay;
       const i = lineAt(lines, time);
       if (i !== shown) {
         shown = i;
+        lastProgress = -1;
         setIndex(i);
       }
       const line = lines[i];
       const next = lines[i + 1];
       const el = column.current;
-      if (!el) return;
+      if (!el || reducedMotion) return;
       if (line && line.text) {
-        el.style.setProperty("--sweep", `${Math.min(1, (time - line.time) / singingTime(line, next)) * 100}%`);
+        const progress = Math.round(Math.min(1, (time - line.time) / singingTime(line, next)) * 1000) / 10;
+        if (progress !== lastProgress) el.style.setProperty("--sweep", `${progress}%`);
+        lastProgress = progress;
       } else {
         // A break (or the intro): count down to the next line.
         const start = line ? line.time : 0;
         const end = next ? next.time : start + 1;
-        el.style.setProperty("--wait", String(Math.min(1, Math.max(0, (time - start) / Math.max(0.1, end - start)))));
+        const progress = Math.min(1, Math.max(0, (time - start) / Math.max(0.1, end - start)));
+        if (progress !== lastProgress) el.style.setProperty("--wait", String(progress));
+        lastProgress = progress;
       }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [lines, delay]);
+  }, [lines, delay, reducedMotion]);
 
   // Keep the current line at the optical centre of the column.
   useLayoutEffect(() => {
@@ -166,7 +172,7 @@ export function LyricsView({
     const box = viewport.current;
     if (!el || !box) return;
     const centreLine = () => {
-      const target = el.querySelector<HTMLElement>('[aria-current="true"]');
+      const target = el.querySelector<HTMLElement>('[aria-current="true"]') ?? el.querySelector<HTMLElement>(".afterglow-lyric");
       const centre = box.clientHeight * 0.44;
       const y = target ? centre - (target.offsetTop + target.offsetHeight / 2) : centre;
       el.style.transform = `translateY(${y}px)`;
@@ -185,9 +191,8 @@ export function LyricsView({
       ({
         "--lit": `color-mix(in srgb, rgb(${r} ${g} ${b}) 29%, white)`,
         "--lyric-halo": `color-mix(in srgb, rgb(${r} ${g} ${b}) 70%, #f1edff)`,
-        transitionDuration: reducedMotion ? "0ms" : "520ms",
       }) as CSSProperties,
-    [r, g, b, reducedMotion],
+    [r, g, b],
   );
 
   if (lyrics.instrumental && lines.length === 0) {
@@ -199,7 +204,7 @@ export function LyricsView({
       ref={viewport}
       className="afterglow-lyrics-viewport relative h-full w-full overflow-hidden"
     >
-      <div ref={column} className="lyrics-column absolute inset-x-0 top-0 flex flex-col transition-transform ease-out-soft" style={style}>
+      <div ref={column} className="lyrics-column absolute inset-x-0 top-0 flex flex-col" style={style}>
         {index < 0 && inBreak && (
           <div aria-current="true" className="afterglow-lyric">
             <BreakDots />
@@ -229,8 +234,8 @@ export function LyricsView({
               onClick={() => seekTo(line)}
               // Re-timing takes a double-click, so a stray click can't re-time anything.
               onDoubleClick={() => pick(line)}
-              className="afterglow-lyric display cursor-pointer"
-              style={{ "--line-opacity": lyricOpacity[distance + 3] ?? 0, transitionDuration: reducedMotion ? "0ms" : "300ms" } as CSSProperties}
+              className={`afterglow-lyric display ${line.text ? "cursor-pointer" : "pointer-events-none"}`}
+              style={{ "--line-opacity": lyricOpacity[distance + 3] ?? 0 } as CSSProperties}
             >
               <span className="afterglow-lyric-text">
                 <span className="afterglow-lyric-ink">{line.text || " "}</span>
@@ -247,13 +252,15 @@ export function LyricsView({
  * Lyrics without timestamps. Nothing here pretends to follow the singing: the text
  * drifts at the song's pace, and says plainly that it isn't time-synced.
  */
-export function PlainLyricsView({ lyrics, np }: { lyrics: Lyrics; np: NowPlaying }) {
+export function PlainLyricsView({ lyrics, np, reducedMotion }: { lyrics: Lyrics; np: NowPlaying; reducedMotion: boolean }) {
   const viewport = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const npRef = useRef(np);
   npRef.current = np;
   useEffect(() => {
+    if (reducedMotion) return;
     let raf = 0;
+    let lastOffset = NaN;
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const current = npRef.current;
@@ -262,17 +269,21 @@ export function PlainLyricsView({ lyrics, np }: { lyrics: Lyrics; np: NowPlaying
       if (!el || !box || !current.duration) return;
       const fraction = Math.min(1, livePosition(current) / current.duration);
       const travel = Math.max(0, el.scrollHeight - box.clientHeight * 0.6);
-      el.style.transform = `translateY(${box.clientHeight * 0.3 - fraction * travel}px)`;
+      const offset = box.clientHeight * 0.3 - fraction * travel;
+      if (offset !== lastOffset) el.style.transform = `translateY(${offset}px)`;
+      lastOffset = offset;
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [reducedMotion]);
   return (
     <div
       ref={viewport}
-      className="afterglow-lyrics-viewport relative h-full w-full overflow-hidden"
+      className={`afterglow-lyrics-viewport relative h-full w-full ${reducedMotion ? "lyrics-static overflow-y-auto" : "overflow-hidden"}`}
+      tabIndex={reducedMotion ? 0 : undefined}
+      aria-label={reducedMotion ? "Unsynced lyrics" : undefined}
     >
-      <div ref={column} className="absolute inset-x-0 top-0 flex flex-col gap-1 will-change-transform">
+      <div ref={column} className={`flex flex-col gap-1 ${reducedMotion ? "py-5" : "absolute inset-x-0 top-0 will-change-transform"}`}>
         {lyrics.plain.map((line, i) =>
           line ? (
             <p key={i} className="afterglow-lyric afterglow-lyric-plain display">

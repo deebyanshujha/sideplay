@@ -505,7 +505,7 @@ impl WindowManager {
         tauri::async_runtime::spawn(async move {
             let mut outside_since: Option<Instant> = None;
             loop {
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
                 let manager = app.state::<WindowManager>();
                 if manager.dock_watch.load(Ordering::SeqCst) != token {
                     return;
@@ -514,15 +514,16 @@ impl WindowManager {
                 let (Ok(rect), Ok(cursor)) = (outer_rect(&window), app.cursor_position()) else {
                     continue;
                 };
-                let margin = 12;
+                let margin = 6;
                 let hot = Rect { x: rect.x - margin, y: rect.y - margin, w: rect.w + margin * 2, h: rect.h + margin * 2 };
-                // A focused window usually means typing, which shouldn't be interrupted.
-                if hot.contains((cursor.x as i32, cursor.y as i32)) || is_foreground(&window) {
+                if hot.contains((cursor.x as i32, cursor.y as i32)) {
                     outside_since = None;
                     continue;
                 }
                 let since = *outside_since.get_or_insert_with(Instant::now);
-                if since.elapsed() >= Duration::from_millis(700) {
+                if since.elapsed() >= Duration::from_millis(100)
+                    && manager.dock_watch.load(Ordering::SeqCst) == token
+                {
                     let _ = manager.dock_collapse(&app);
                     return;
                 }

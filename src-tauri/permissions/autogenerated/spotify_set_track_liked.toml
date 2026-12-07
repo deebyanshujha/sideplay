@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-set-track-liked"
+description = "Enables the spotify_set_track_liked command without any pre-configured scope."
+commands.allow = ["spotify_set_track_liked"]
+
+[[permission]]
+identifier = "deny-spotify-set-track-liked"
+description = "Denies the spotify_set_track_liked command without any pre-configured scope."
+commands.deny = ["spotify_set_track_liked"]

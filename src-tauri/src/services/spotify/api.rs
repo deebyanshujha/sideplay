@@ -534,6 +534,18 @@ impl SpotifyService {
         self.track_page("/me/tracks", offset, true).await
     }
 
+    pub async fn tracks_liked(&self, uris: &[String]) -> AppResult<Vec<bool>> {
+        let value = self.send(Method::GET, "/me/library/contains", &[("uris", uris.join(","))], None).await?;
+        value.and_then(|value| serde_json::from_value::<Vec<bool>>(value).ok())
+            .filter(|saved| saved.len() == uris.len())
+            .ok_or_else(|| AppError::new("spotify_api", "Spotify returned an unreadable list of liked songs."))
+    }
+
+    pub async fn set_track_liked(&self, uri: String, liked: bool) -> AppResult<()> {
+        let method = if liked { Method::PUT } else { Method::DELETE };
+        self.send(method, "/me/library", &[("uris", uri)], None).await.map(|_| ())
+    }
+
     async fn track_page(&self, path: &str, offset: u32, saved: bool) -> AppResult<Page<Track>> {
         let value = self.library_page(path, offset).await?;
         Ok(parse_track_page(&value, offset, saved))
@@ -783,6 +795,20 @@ mod tests {
         assert_eq!(page.items[0].duration_ms, 42_000);
         assert_eq!(block_on(service.liked_tracks(52)).unwrap_err().code, "spotify_missing_scope");
         assert!(log.lock().unwrap()[1].starts_with("GET /me/tracks?limit=50&offset=50"));
+    }
+
+    #[test]
+    fn liked_track_changes_use_the_library_endpoints() {
+        let (base, log) = mock_server(vec![canned(200, TOKEN), canned(200, "[true,false]"), canned(200, ""), canned(200, "")]);
+        let (service, _) = service(&base, Some("r"));
+        let uris = ["spotify:track:a".to_string(), "spotify:track:b".to_string()];
+        assert_eq!(block_on(service.tracks_liked(&uris)).unwrap(), vec![true, false]);
+        block_on(service.set_track_liked(uris[1].clone(), true)).unwrap();
+        block_on(service.set_track_liked(uris[0].clone(), false)).unwrap();
+        let log = log.lock().unwrap();
+        assert!(log[1].starts_with("GET /me/library/contains?uris=spotify%3Atrack%3Aa%2Cspotify%3Atrack%3Ab"));
+        assert!(log[2].starts_with("PUT /me/library?uris=spotify%3Atrack%3Ab"));
+        assert!(log[3].starts_with("DELETE /me/library?uris=spotify%3Atrack%3Aa"));
     }
 
     #[test]

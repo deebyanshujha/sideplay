@@ -27,9 +27,10 @@ export type AfterglowCommand =
   | { action: "seek"; seconds: number }
   | { action: "volume"; percent: number };
 
-function runCommand(command: AfterglowCommand) {
-  const focus = focusSource();
-  const transport = runtimeFor(focus?.moduleId ?? null)?.transport;
+export type AfterglowRequest = { moduleId: string; command: AfterglowCommand };
+
+function runCommand({ moduleId, command }: AfterglowRequest) {
+  const transport = runtimeFor(moduleId)?.transport;
   if (!transport) return;
   switch (command.action) {
     case "toggle":
@@ -50,10 +51,10 @@ let lastSent = "";
 function publishToAfterglow(force = false) {
   if (!force && !useApp.getState().afterglowOpen) return;
   const focus = focusSource();
-  const payload = JSON.stringify(focus?.nowPlaying ?? null);
+  const payload = JSON.stringify(focus);
   if (!force && payload === lastSent) return;
   lastSent = payload;
-  void emitTo("afterglow", "afterglow://now-playing", focus?.nowPlaying ?? null);
+  void emitTo("afterglow", "afterglow://now-playing", focus);
 }
 
 /** Starts the bridge. Costs nothing while AFTERGLOW is closed. */
@@ -64,7 +65,7 @@ export async function startMediaSession() {
       publishToAfterglow(state.afterglowOpen && !previous.afterglowOpen);
     }
   });
-  await listen<AfterglowCommand>("afterglow://command", (e) => runCommand(e.payload));
+  await listen<AfterglowRequest>("afterglow://command", (e) => runCommand(e.payload));
   // The overlay asks for the current state as soon as it loads.
   await listen("afterglow://hello", () => publishToAfterglow(true));
 }

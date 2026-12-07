@@ -1,6 +1,6 @@
 [package]
 name = "sideplay"
-version = "0.2.4"
+version = "0.2.5"
 description = "Your desktop. Your entertainment. One window."
 edition = "2021"
 rust-version = "1.85"

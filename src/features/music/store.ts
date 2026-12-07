@@ -94,9 +94,13 @@ const initialLibrary = {
   savedAlbums: { items: [] as SpotifyItem[], nextOffset: 0 as number | null, loading: false, error: null as AppError | null },
   album: null as (TrackList & { item: SpotifyItem }) | null,
   liked: { ...emptyTracks, nextOffset: 0 as number | null },
+  likedByUri: {} as Partial<Record<string, boolean>>,
+  savingLikes: {} as Partial<Record<string, boolean>>,
+  likeError: null as AppError | null,
 };
 
 let libraryVersion = 0;
+let likedPageVersion = 0;
 let searchVersion = 0;
 let albumVersion = 0;
 let playVersion = 0;
@@ -116,6 +120,10 @@ function resetLibrary() {
   playCommandVersion++;
   pendingPlay = null;
   useAccount.setState({ ...initialLibrary, playIntent: null });
+}
+
+function canSuggest(p: SpotifyPlayback) {
+  return p.repeat === "off" && !p.contextUri && !!p.uri?.startsWith("spotify:track:") && !!p.subtitle.trim();
 }
 
 interface AccountState extends Omit<typeof initialLibrary, "liked"> {
@@ -370,6 +378,7 @@ export function publish() {
     p
       ? {
           source: "spotify",
+          trackId: p.uri,
           title: p.title || "Spotify",
           subtitle: p.subtitle,
           artwork: p.artwork,
@@ -379,8 +388,8 @@ export function publish() {
           updatedAt: intent?.at ?? fetchedAt,
           volume: p.device?.supportsVolume ? (p.device.volumePercent ?? null) : null,
           canToggle: p.canToggle,
-          canNext: p.canNext,
-          canPrevious: p.canPrevious,
+          canNext: p.canNext || canSuggest(p),
+          canPrevious: p.canPrevious || (p.canSeek && p.durationMs > 0),
           canSeek: p.canSeek,
         }
       : null,
@@ -598,7 +607,11 @@ export const account = {
     try {
       const status = await native.spotifyConnect();
       // Keep the navigation in place when granting the new library permission.
-      useAccount.setState({ liked: initialLibrary.liked, savedAlbums: initialLibrary.savedAlbums });
+      libraryVersion++;
+      useAccount.setState({
+        liked: initialLibrary.liked, savedAlbums: initialLibrary.savedAlbums,
+        likedByUri: {}, savingLikes: {}, likeError: null,
+      });
       useAccount.setState({ status });
       // A new login may carry the permission the device was missing.
       if (useAccount.getState().here.status === "failed") await account.restartHere();
@@ -819,8 +832,15 @@ export const account = {
 
   next() {
     const p = useAccount.getState().playback;
-    if (p && p.repeat === "off" && !p.contextUri && p.uri) void account.playSuggested(p.uri, p.subtitle);
-    else void account.control({ action: "next" });
+    if (!p) return;
+    if (p.uri && canSuggest(p)) void account.playSuggested(p.uri, p.subtitle);
+    else if (p.canNext) void account.control({ action: "next" });
+  },
+
+  previous() {
+    const p = useAccount.getState().playback;
+    if (p?.canPrevious) void account.control({ action: "previous" });
+    else if (p?.canSeek) account.seek(0);
   },
 
   async loadDevices() {
@@ -906,7 +926,10 @@ export const account = {
     if (!query) return;
     try {
       const results = await native.spotifySearch(query, kind);
-      if (version === searchVersion) useAccount.setState({ results });
+      if (version === searchVersion) {
+        useAccount.setState({ results });
+        void account.checkLiked(results.map((item) => item.uri));
+      }
     } catch (e) {
       if (version === searchVersion) useAccount.setState({ searchError: asAppError(e) });
     } finally {
@@ -919,7 +942,10 @@ export const account = {
     useAccount.setState({ album: { ...emptyTracks, item, loading: true } });
     try {
       const tracks = await native.spotifyAlbumTracks(item.uri);
-      if (version === albumVersion) useAccount.setState({ album: { ...emptyTracks, item, tracks } });
+      if (version === albumVersion) {
+        useAccount.setState({ album: { ...emptyTracks, item, tracks } });
+        void account.checkLiked(tracks.map((track) => track.uri));
+      }
     } catch (e) {
       if (version === albumVersion) useAccount.setState({ album: { ...emptyTracks, item, error: asAppError(e) } });
     }
@@ -930,19 +956,65 @@ export const account = {
     useAccount.setState({ album: null });
   },
 
+  async checkLiked(uris: string[]) {
+    const { likedByUri } = useAccount.getState();
+    const unknown = [...new Set(uris)].filter((uri) => uri.startsWith("spotify:track:") && likedByUri[uri] === undefined);
+    const version = libraryVersion;
+    for (let i = 0; i < unknown.length && version === libraryVersion; i += 40) {
+      const batch = unknown.slice(i, i + 40);
+      try {
+        const saved = await native.spotifyTracksLiked(batch);
+        if (version !== libraryVersion) return;
+        useAccount.setState((s) => {
+          const likedByUri = { ...s.likedByUri };
+          batch.forEach((uri, index) => { likedByUri[uri] ??= saved[index]; });
+          return { likedByUri };
+        });
+      } catch {
+        return;
+      }
+    }
+  },
+
+  async toggleLiked(uri: string) {
+    const { likedByUri, savingLikes } = useAccount.getState();
+    if (savingLikes[uri]) return;
+    const version = libraryVersion;
+    useAccount.setState({ savingLikes: { ...savingLikes, [uri]: true }, likeError: null });
+    try {
+      const liked = likedByUri[uri] ?? (await native.spotifyTracksLiked([uri]))[0];
+      if (version !== libraryVersion) return;
+      await native.spotifySetTrackLiked(uri, !liked);
+      if (version !== libraryVersion) return;
+      likedPageVersion++;
+      useAccount.setState((s) => ({
+        likedByUri: { ...s.likedByUri, [uri]: !liked },
+        liked: { ...initialLibrary.liked, tracks: s.liked.tracks.filter((track) => track.uri !== uri) },
+      }));
+    } catch (e) {
+      if (version === libraryVersion) useAccount.setState({ likeError: asAppError(e) });
+    } finally {
+      if (version === libraryVersion) {
+        useAccount.setState((s) => ({ savingLikes: { ...s.savingLikes, [uri]: false } }));
+      }
+    }
+  },
+
   async loadLiked() {
     const { liked } = useAccount.getState();
     if (liked.loading || liked.nextOffset === null) return;
     const version = libraryVersion;
+    const pageVersion = likedPageVersion;
     useAccount.setState({ liked: { ...liked, loading: true, error: null } });
     try {
       const page = await native.spotifyLikedTracks(liked.nextOffset);
-      if (version !== libraryVersion) return;
-      useAccount.setState({
-        liked: { tracks: [...liked.tracks, ...page.items], loading: false, error: null, nextOffset: page.nextOffset },
-      });
+      if (version !== libraryVersion || pageVersion !== likedPageVersion) return;
+      useAccount.setState((s) => ({
+        liked: { tracks: [...(liked.nextOffset === 0 ? [] : liked.tracks), ...page.items], loading: false, error: null, nextOffset: page.nextOffset },
+        likedByUri: { ...s.likedByUri, ...Object.fromEntries(page.items.map((track) => [track.uri, true])) },
+      }));
     } catch (e) {
-      if (version === libraryVersion) useAccount.setState({ liked: { ...liked, loading: false, error: asAppError(e) } });
+      if (version === libraryVersion && pageVersion === likedPageVersion) useAccount.setState({ liked: { ...liked, loading: false, error: asAppError(e) } });
     }
   },
 };

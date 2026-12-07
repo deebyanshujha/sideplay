@@ -30,8 +30,8 @@ export const musicModule: ModuleRuntime = {
   miniSurface: () => (mode() === "embed" && useEmbed.getState().url ? { variant: "embed", kind: "spotify" } : { variant: "strip" }),
   transport: {
     toggle: () => (mode() === "embed" ? embedActions.toggle() : account.togglePlay()),
-    next: () => void account.control({ action: "next" }),
-    previous: () => void account.control({ action: "previous" }),
+    next: () => { if (mode() === "account") account.next(); },
+    previous: () => { if (mode() === "account") account.previous(); },
     seek: (seconds) => (mode() === "embed" ? embedActions.seek(seconds) : account.seek(seconds)),
     setVolume: (percent) => {
       if (mode() === "account") account.setVolume(percent);

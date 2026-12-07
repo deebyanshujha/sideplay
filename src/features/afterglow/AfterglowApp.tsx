@@ -3,9 +3,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { Artwork } from "../../design/Artwork";
 import { formatTime, IconButton, Segmented, Slider, Switch } from "../../design/ui";
 import { extractPalette, hexToRgb, shiftHue, vivid, type Rgb } from "../../media/palette";
-import type { AfterglowCommand } from "../../media/session";
+import type { AfterglowCommand, Focus } from "../../media/session";
 import { asAppError, emitTo, listen, native } from "../../services/native";
-import { livePosition, type NowPlaying } from "../../store/nowPlaying";
+import { livePosition } from "../../store/nowPlaying";
 import type { AfterglowPrefs, AudioFrame, Lyrics, Preferences, VisualizerStyle } from "../../types";
 import { LyricsView, PlainLyricsView, useLyrics, type Timing } from "./Lyrics";
 import { createRenderer, createSignal, updateSignal, type Renderer, type Scene } from "./visualizers";
@@ -19,8 +19,6 @@ const STYLES: { value: VisualizerStyle; label: string }[] = [
   { value: "particle", label: "Particle" },
   { value: "flux", label: "Flux" },
 ];
-
-const send = (command: AfterglowCommand) => void emitTo("main", "afterglow://command", command);
 
 /** Palette: from the artwork when allowed and possible, otherwise from the chosen colour. */
 function usePalette(artwork: string | null | undefined, prefs: AfterglowPrefs | null): [Rgb, Rgb, Rgb] {
@@ -52,7 +50,12 @@ function usePalette(artwork: string | null | undefined, prefs: AfterglowPrefs | 
 
 export default function AfterglowApp() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
-  const [np, setNp] = useState<NowPlaying | null>(null);
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const np = focus?.nowPlaying ?? null;
+  const moduleId = focus?.moduleId;
+  const send = useCallback((command: AfterglowCommand) => {
+    if (moduleId) void emitTo("main", "afterglow://command", { moduleId, command });
+  }, [moduleId]);
   const [phase, setPhase] = useState<Phase>("entering");
   const closing = useRef(false);
   const [capture, setCapture] = useState<Capture>({ state: "off" });
@@ -104,7 +107,7 @@ export default function AfterglowApp() {
     document.body.style.background = "transparent";
     document.title = "SIDEPLAY AFTERGLOW";
     const unlisten = [
-      listen<NowPlaying | null>("afterglow://now-playing", (e) => setNp(e.payload)),
+      listen<Focus | null>("afterglow://now-playing", (e) => setFocus(e.payload)),
       listen("afterglow://exit", () => leave()),
     ];
     void Promise.all([native.bootstrap(), ...unlisten]).then(async ([boot]) => {
@@ -123,8 +126,10 @@ export default function AfterglowApp() {
 
   const seek = useCallback((seconds: number) => {
     send({ action: "seek", seconds });
-    setNp((current) => current ? { ...current, position: seconds, updatedAt: Date.now() } : current);
-  }, []);
+    setFocus((current) => current && current.moduleId === moduleId
+      ? { ...current, nowPlaying: { ...current.nowPlaying, position: seconds, updatedAt: Date.now() } }
+      : current);
+  }, [moduleId, send]);
   const wake = useCallback(() => {
     setControlsVisible(true);
     clearTimeout(idleTimer.current);
@@ -161,7 +166,7 @@ export default function AfterglowApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [leave, np, seek, update, wake]);
+  }, [leave, np, seek, send, update, wake]);
   const lyricsOn = useRef(false);
   lyricsOn.current = !!a?.lyrics;
 
@@ -294,6 +299,7 @@ export default function AfterglowApp() {
       ref={root}
       className={`afterglow-stage fixed inset-0 overflow-hidden text-fg select-none ${showControls ? "" : "cursor-none"}`}
       data-lyrics={showLyrics}
+      data-reduced-motion={reducedMotion}
       onMouseMove={onMove}
       onClick={wake}
       onFocusCapture={wake}
@@ -349,7 +355,7 @@ export default function AfterglowApp() {
                 <span className="w-10">{formatTime(np.duration)}</span>
               </div>
             )}
-            <div className="flex items-center gap-4">
+            <div className="afterglow-controls flex items-center gap-4">
               <IconButton icon={SkipBack} label="Previous" size={18} className="h-10 w-10" disabled={!np?.canPrevious} onClick={() => send({ action: "previous" })} />
               <IconButton
                 icon={np?.isPlaying ? Pause : Play}
@@ -375,15 +381,16 @@ export default function AfterglowApp() {
 
       <div
         className="afterglow-lyrics-panel absolute overflow-hidden transition-[opacity,transform] duration-700 ease-out-soft"
-        style={{ opacity: showLyrics && on ? 1 : 0, transform: showLyrics ? "translateX(0)" : "translateX(4vw)" }}
+        style={{ opacity: showLyrics && on ? 1 : 0, transform: showLyrics ? "translateY(0)" : "translateY(12px)" }}
         aria-hidden={!showLyrics}
-        data-reactive={!!np?.isPlaying && !np.stalled}
+        data-reactive={!reducedMotion && !!np?.isPlaying && !np.stalled}
         data-reduced-flashing={!!a?.reducedFlashing}
       >
         {lyrics.status === "ready" &&
           np &&
           (lyrics.lyrics.synced || lyrics.lyrics.instrumental ? (
             <LyricsView
+              key={songKey}
               lyrics={lyrics.lyrics}
               np={np}
               delay={timing.delay}
@@ -393,7 +400,7 @@ export default function AfterglowApp() {
               onSeek={np.canSeek ? seek : undefined}
             />
           ) : (
-            <PlainLyricsView lyrics={lyrics.lyrics} np={np} />
+            <PlainLyricsView key={songKey} lyrics={lyrics.lyrics} np={np} reducedMotion={reducedMotion} />
           ))}
       </div>
       {lyrics.status === "ready" && (
